@@ -92,6 +92,7 @@ from custom_components.mowbite.planning import (
     trim_plan,
 )
 from custom_components.mowbite.select import SELECTS
+from custom_components.mowbite.sensor import TOPIC_SENSORS
 from custom_components.mowbite.switch import PLANNER_SWITCHES
 from custom_components.mowbite.websocket import planner_sizes
 
@@ -119,6 +120,9 @@ STATE_FIELDS = {
     "current_path_index": int,
 }
 POSE_FIELDS = ("x", "y", "heading", "pos_accuracy")
+
+# the sensors/<id>/data the integration has an entity for
+READ_SENSORS = {d.sensor_id for d in TOPIC_SENSORS if d.sensor_id}
 
 # the card's buttons, the last two only on newer OpenMower
 ACTIONS_NEEDED = (ACTION_START, ACTION_PAUSE, ACTION_CONTINUE, ACTION_HOME, ACTION_SKIP_AREA, ACTION_RESET_EMERGENCY)
@@ -223,7 +227,8 @@ def check_mqtt(mower: Listening) -> list[Result]:
     if not mower.sensors:
         add("sensors/+/data", SKIPPED, "nothing came")
     else:
-        texts = sorted(k for k, v in mower.sensors.items() if not isinstance(v, float))
+        # the ones the integration has a sensor entity for have to be numbers, others may be text (om_charge_state)
+        texts = sorted(k for k in READ_SENSORS if k in mower.sensors and not isinstance(mower.sensors[k], float))
         add(
             "sensors/+/data",
             DIFFERENT if texts else OK,
@@ -447,10 +452,12 @@ async def check_rpc(mower: Mower, plan: bool = False) -> list[Result]:
             if not isinstance(lines, list) or not all(isinstance(e, dict) and "msg" in e for e in lines):
                 add(LOG, DIFFERENT, "no lines list of {t, msg}")
             else:
+                # the planner logs more about an area ("... takes about 49 min"), only its leftovers lines count
                 start = LEFTOVERS_LINE.split("{")[0]
-                found = [str(e["msg"]) for e in lines if str(e["msg"]).startswith(start)]
                 pattern = re.escape(LEFTOVERS_LINE).replace(re.escape("{area_id}"), r"[^,]+")
-                odd = [m for m in found if not re.match(pattern, m)]
+                messages = [str(e["msg"]) for e in lines]
+                found = [m for m in messages if re.match(pattern, m)]
+                odd = [m for m in messages if m.startswith(start) and "leftovers" in m and m not in found]
                 if odd:
                     add(LOG, DIFFERENT, f"a leftovers line the integration doesn't read: {odd[0]!r}")
                 else:

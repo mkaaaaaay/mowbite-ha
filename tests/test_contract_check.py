@@ -65,7 +65,13 @@ def test_what_the_simulator_sends() -> None:
     )
     mower.handle("events/json", json.dumps({"id": "1", "type": "STATE", "state": "IDLE", "t": 1}))
     mower.handle("params/json", json.dumps({"/ll/services/gps/datum_lat": 52.2, "/ll/services/gps/datum_long": 10.5}))
+    # a text the integration has no entity for is fine, the battery voltage has to be a number
+    mower.handle("sensors/om_charge_state/data", b"CC")
+    mower.handle("sensors/om_v_battery/data", b"27.9")
     results = by_name(check_mqtt(mower))
+    assert status(results, "sensors/+/data") == OK
+    mower.handle("sensors/om_v_battery/data", b"n/a")
+    assert status(by_name(check_mqtt(mower)), "sensors/+/data") == DIFFERENT
     assert status(results, "robot_state/json") == OK
     assert status(results, "available") == OK
     assert status(results, "actions/json") == OK
@@ -122,7 +128,10 @@ async def test_rpc_only_reads() -> None:
         "events.history.list": ["20261027", "20261028"],
         "position.history": {"segments": [{"attributes": {"blades": True}, "points": [[0, 0], [1, 1]]}], "buffer": []},
         "planner.log": {
-            "lines": [{"t": 1, "level": "INFO", "msg": "MowBite Planner: area front, the leftovers: 1 pass"}]
+            "lines": [
+                {"t": 1, "level": "INFO", "msg": "MowBite Planner: area front takes about 49 min"},
+                {"t": 2, "level": "INFO", "msg": "MowBite Planner: area front, the leftovers: 1 pass"},
+            ]
         },
     }
     rpc = FakeRpc(answers)
