@@ -418,7 +418,8 @@ async def test_event_messages_follow_the_language(hass: HomeAssistant, mower: Mo
     send(mower, "events/json", {"id": "1", "type": "DOCKING_FAILED", "reason": "dock_failed", "attempts": 3})
     await hass.async_block_till_done()
     state = hass.states.get("event.openmower_events")
-    assert state.attributes["message"] == "Andocken nach 3 Versuchen fehlgeschlagen (kein Kontakt zur Ladestation)"
+    # the reason as the bundled reasons.json says it
+    assert state.attributes["message"] == "Andocken nach 3 Versuchen fehlgeschlagen (kein Ladekontakt)"
 
 
 async def test_lost_connection(hass: HomeAssistant, mower: Mower) -> None:

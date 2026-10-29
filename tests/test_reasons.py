@@ -173,6 +173,62 @@ def test_every_os_type_is_declared() -> None:
     assert {"mowing_refused", "paused", "position_jump"} <= set(EVENT_TYPES)
 
 
+def test_the_bundled_file() -> None:
+    """The app's own reasons.json (openmower-lite, built by npm run reasons): joins as {"en": ...}, de left out where
+    it's the same as en, emergency_hide in the file, lists ending in a variant without when."""
+    r = Reasons.load()
+    events = json.loads(reasons_module.BUNDLED.read_text(encoding="utf-8"))["events"]
+    for event_type in events:
+        for lang in ("en", "de"):
+            assert r.describe({"type": event_type}, lang) is not None, (event_type, lang)
+    battery = refused(reason="BATTERY_LOW", battery_voltage=20.64, limit=21.0)
+    assert r.describe(battery, "de") == (
+        "Mähen nicht gestartet: Akku niedrig (20,6 V, mindestens 21,0 V nötig)",
+        "warning",
+    )
+    ring = refused(reason="RING_FEW_POINTS", limit=3, points=2)
+    assert r.describe(ring, "en")[0] == (
+        "Mowing not started: the line can't be closed: a line needs at least 3 points, it has 2"
+    )
+    assert r.describe({**ring, "action": "stop_recording"}, "en")[0].endswith(
+        ": a line needs at least 3 points, it has 2"
+    )
+    # a join of its own without de
+    assert r.describe({"type": "UNDOCKING_FAILED", "reason": "no_gps"}, "de") == (
+        "Abdocken fehlgeschlagen (kein GPS-Fix)",
+        "error",
+    )
+    jump = {"type": "POSITION_JUMP", "reason": "GAP", "distance": 0.84}
+    assert r.describe(jump, "de")[0] == "Position um 0,84 m gesprungen: wieder auf GPS nach einer Lücke"
+    assert r.describe({"type": "STATE", "state": "PAUSED", "reason": "MANUAL"}, "de") == ("Pausiert", "info")
+    assert r.describe({"type": "STATE", "state": "PAUSED", "reason": "POSE_LOST"}, "en")[0] == "Paused: position lost"
+    # SAVE_FAILED by its code, an unknown code with the event's message, without one its last variant
+    datum = refused(reason="SAVE_FAILED", code="DATUM")
+    assert r.describe(datum, "en")[0].endswith(": saving failed: the map doesn't fit the reference point in use")
+    assert r.describe(refused(reason="SAVE_FAILED", code="NEW", message="disk full"), "en")[0].endswith(": disk full")
+    assert r.describe(refused(reason="SAVE_FAILED", code="NEW"), "de")[0] == (
+        "Mähen nicht gestartet: Speichern fehlgeschlagen"
+    )
+    assert r.describe(refused(reason="NEW_THING"), "en")[0] == "Mowing not started: new thing"
+    # the emergency stop's bits, what to leave out from the file
+    assert r.emergency_text(5, "de") == "Stopptaste"
+    assert r.emergency_text(1 + 8 + 16, "en") == "lifted (several sensors)"
+    assert r.describe({"type": "EMERGENCY", "emergency": True, "reason": 1 << 14}, "de")[0] == "Notaus (Code 16384)"
+
+
+def test_interpret_with_the_bundled_file() -> None:
+    texts = Texts("de", Reasons.load())
+    retry = {"type": "DOCKING_RETRY", "reason": "dock_failed", "attempts": 2}
+    assert interpret(retry, "DOCKING", texts)[1]["message"] == "Andock-Versuch 2 (kein Ladekontakt)"
+    undocking = interpret({"type": "UNDOCKING_FAILED", "reason": "no_gps"}, "UNDOCKING", texts)
+    assert undocking == (
+        "undocking_failed",
+        {"severity": "error", "message": "Abdocken fehlgeschlagen (kein GPS-Fix)", "reason": "no_gps"},
+    )
+    skipped = {"type": "AREA_SKIPPED", "reason": "MANUAL", "area_name": "Vorgarten"}
+    assert interpret(skipped, "MOWING", texts)[1]["message"] == "Fläche übersprungen"
+
+
 async def test_emergency_stop_with_its_reasons(hass: HomeAssistant, mower: Mower) -> None:
     fired = _fired(hass)
     with patch.object(reasons_module, "_loaded", sample()):
@@ -198,7 +254,18 @@ async def test_emergency_reason_in_robot_state(hass: HomeAssistant, mower: Mower
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
     await hass.async_block_till_done()
     assert fired == ["emergency"]
-    # without reasons.json in this test: the code
+    # the bundled reasons.json, the latch not told
+    assert hass.states.get("event.openmower_events").attributes["message"] == "Emergency stop: stop button"
+
+
+async def test_emergency_reason_without_the_file(hass: HomeAssistant, mower: Mower) -> None:
+    fired = _fired(hass)
+    with patch.object(reasons_module, "_loaded", Reasons()):
+        send(mower, "robot_state/json", {**ROBOT_STATE, "emergency": 1, "emergency_reason": 5})
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+        await hass.async_block_till_done()
+    assert fired == ["emergency"]
+    # the code
     assert hass.states.get("event.openmower_events").attributes["message"] == "Emergency stop (code 5)"
 
 
