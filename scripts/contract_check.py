@@ -36,7 +36,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from custom_components.mowbite import events as events_module
+from custom_components.mowbite import events as events_module, reasons as reasons_module
+from custom_components.mowbite.events import Texts, interpret
 from custom_components.mowbite.app import (
     ART_MAX,
     ART_PATH,
@@ -314,8 +315,9 @@ def check_mqtt(mower: Listening) -> list[Result]:
     return out
 
 
-async def check_rpc(mower: Mower, plan: bool = False) -> list[Result]:
-    """The rpcs the integration and the card ask, only the ones that read. One the mower doesn't offer is skipped."""
+async def check_rpc(mower: Mower, plan: bool = False, history: list[Any] | None = None) -> list[Result]:
+    """The rpcs the integration and the card ask, only the ones that read. One the mower doesn't offer is skipped.
+    Today's events from events.history go into history, for the events' check"""
     out: list[Result] = []
 
     def add(name: str, status: str, detail: str = "") -> None:
@@ -373,6 +375,8 @@ async def check_rpc(mower: Mower, plan: bool = False) -> list[Result]:
                 OK if good else DIFFERENT,
                 f"{len(events)} events today" if good else "not a list of events with a type",
             )
+            if good and history is not None:
+                history.extend(events)
     if offered(POSITION_HISTORY_LIST):
         done, jobs = await ask(POSITION_HISTORY_LIST)
         if done:
@@ -466,6 +470,219 @@ async def check_rpc(mower: Mower, plan: bool = False) -> list[Result]:
                         OK,
                         f"{len(lines)} lines, {len(found)} leftovers lines" + (f": {found[-1]!r}" if found else ""),
                     )
+    return out
+
+
+# MowBite OS's events with a fixed reason (masterplan 3.1a): each type's reason names
+_REFUSED = [
+    "BUSY",
+    "EMERGENCY",
+    "NO_SAFETY_MEASUREMENT",
+    "ON_DOCK",
+    "RAIN",
+    "BATTERY_LOW",
+    "NO_POSITION",
+    "POSITION_ACCURACY",
+    "NO_HEADING",
+    "MAP_MISMATCH",
+    "MAP_UNREADABLE",
+    "MAP_UNKNOWN",
+    "NO_MOWING_AREA",
+    "PLANNER_MISSING",
+    "FOLLOWER_MISSING",
+    "STILL_STOPPING",
+]
+REASONS_31A = {
+    "MOWING_REFUSED": set(_REFUSED),
+    "STATE PAUSED": {
+        "MANUAL",
+        "EMERGENCY",
+        "NO_POSITION",
+        "POSE_LOST",
+        "POSITION_ACCURACY",
+        "HEADING",
+        "CROSS_TRACK",
+        "OUTSIDE",
+        "TIMEOUT",
+        "INVALID",
+        "NOT_ALLOWED",
+        "PLANNING_FAILED",
+        "APPROACH_FAILED",
+        "BLADE_REFUSED",
+        "BLADE_SPINUP_FAILED",
+        "NO_SAFETY_MEASUREMENT",
+        "MAP_MISMATCH",
+        "MAP_UNREADABLE",
+    },
+    "DRIVE_REFUSED": set(_REFUSED) - {"ON_DOCK", "RAIN"},
+    "DRIVE end": {
+        "DONE",
+        "CANCELED",
+        "INVALID",
+        "NOT_ALLOWED",
+        "EMERGENCY",
+        "POSE_LOST",
+        "POSITION_ACCURACY",
+        "HEADING",
+        "CROSS_TRACK",
+        "OUTSIDE",
+        "TIMEOUT",
+        "STOPPED",
+        "TRANSIT_FAILED",
+        "FOLLOWER_REFUSED",
+        "ALREADY_THERE",
+        "PLANNER_TIMEOUT",
+    },
+    "RECORDING_REFUSED": {
+        "MAP_MISMATCH",
+        "MAP_UNREADABLE",
+        "MAP_UNKNOWN",
+        "STILL_SAVING",
+        "NO_POSITION",
+        "POSITION_ACCURACY",
+        "RING_FEW_POINTS",
+        "RING_CROSSES_ITSELF",
+        "RING_TOO_SMALL",
+        "NO_OUTLINE",
+        "TOO_MANY_POINTS",
+        "POINT_TOO_CLOSE",
+        "DOCK_TOO_CLOSE",
+        "SAVE_FAILED",
+    },
+    "POSITION_JUMP": {"OUTLIERS", "GAP"},
+    "AREA_SKIPPED": {"MANUAL"},
+}
+# the fields a reason comes with (POSITION_ACCURACY's accuracy and limit only when the logic has them)
+REASON_FIELDS = {
+    "BUSY": ("state",),
+    "BATTERY_LOW": ("battery_voltage", "limit"),
+    "RING_FEW_POINTS": ("points", "limit"),
+    "RING_TOO_SMALL": ("area", "limit"),
+    "TOO_MANY_POINTS": ("limit",),
+    "POINT_TOO_CLOSE": ("distance", "limit"),
+    "DOCK_TOO_CLOSE": ("distance", "limit"),
+    "SAVE_FAILED": ("code",),
+    "GAP": ("distance",),
+}
+NUMBER_FIELDS = ("battery_voltage", "limit", "accuracy", "distance", "area", "points")
+RESUMES = ("auto", "user")
+# the emergency stop's bits OpenMower has (0-12), 13-15 only once a node of MowBite OS sets them
+EMERGENCY_BITS = 16
+# the ones Home Assistant shows as events of their own (DRIVE and RECORDING_REFUSED only the app)
+SHOWN = ("MOWING_REFUSED", "STATE PAUSED", "POSITION_JUMP", "AREA_SKIPPED", "EMERGENCY")
+
+
+def _kind(event: dict[str, Any]) -> str | None:
+    """The 3.1a point an event belongs to, None for one that has none."""
+    kind = event.get("type")
+    if kind == "STATE":
+        return "STATE PAUSED" if event.get("state") == "PAUSED" and event.get("reason") is not None else None
+    if kind == "DRIVE":
+        return "DRIVE end" if event.get("phase") == "end" else None
+    return kind if kind in REASONS_31A or kind == "EMERGENCY" else None
+
+
+def _event_problems(kind: str, event: dict[str, Any], on_os: bool) -> tuple[list[str], list[str]]:
+    """What's missing and what's different in one event."""
+    missing: list[str] = []
+    different: list[str] = []
+    if on_os:
+        if event.get("severity") not in ("info", "warning", "error"):
+            (different if "severity" in event else missing).append("severity")
+        if event.get("resume") not in RESUMES:
+            (different if "resume" in event else missing).append("resume")
+    if kind == "EMERGENCY":
+        code = event.get("reason")
+        if not isinstance(event.get("emergency"), bool):
+            different.append("emergency not true/false")
+        if isinstance(code, str) and code.isdigit() and not on_os:
+            code = int(code)
+        if not isinstance(code, int) or isinstance(code, bool) or code < 0:
+            different.append(f"reason {code!r} not the bits as a number")
+        elif code >= 1 << EMERGENCY_BITS:
+            different.append(f"reason {code} has bits above {EMERGENCY_BITS - 1}")
+        return missing, different
+    reason = event.get("reason")
+    if kind == "DRIVE end" and reason is None and event.get("arrived") is True:
+        return missing, different
+    if not isinstance(reason, str) or not reason:
+        missing.append("reason")
+        return missing, different
+    if reason not in REASONS_31A[kind]:
+        different.append(f"reason {reason} not in 3.1a" if reason.isupper() else f"reason {reason!r} not a fixed name")
+    for field in REASON_FIELDS.get(reason, ()):
+        if event.get(field) is None:
+            missing.append(field)
+    if kind == "RECORDING_REFUSED" and not isinstance(event.get("action"), str):
+        missing.append("action")
+    for field in NUMBER_FIELDS:
+        value = event.get(field)
+        if value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool)):
+            different.append(f"{field} not a number")
+    return missing, different
+
+
+def check_events(events: list[Any], target: str, state: dict[str, Any] | None) -> list[Result]:
+    """The events with a reason that came while listening or are in today's history, one point per type of 3.1a:
+    the reason one of its names, its numbers there, and Home Assistant telling it in words"""
+    out: list[Result] = []
+    on_os = target == "mowbite-os"
+    texts = Texts("en")
+    seen: dict[str, list[dict[str, Any]]] = {}
+    ids: set[Any] = set()
+    for event in events:
+        if not isinstance(event, dict) or (event.get("id") is not None and event.get("id") in ids):
+            continue
+        ids.add(event.get("id"))
+        if (kind := _kind(event)) is not None:
+            seen.setdefault(kind, []).append(event)
+    for kind in [*REASONS_31A, "EMERGENCY"]:
+        point = f"3.1a {kind}"
+        found = seen.get(kind)
+        if not found:
+            out.append(Result(point, SKIPPED, "none while listening or today"))
+            continue
+        missing: list[str] = []
+        different: list[str] = []
+        for event in found:
+            m, d = _event_problems(kind, event, on_os)
+            missing += [x for x in m if x not in missing]
+            different += [x for x in d if x not in different]
+        said = None
+        if kind in SHOWN:
+            # Home Assistant has to tell each of them, a gap in its words is a field it didn't get
+            for event in found:
+                if kind == "STATE PAUSED" and event.get("reason") == "EMERGENCY":
+                    continue
+                if kind == "EMERGENCY" and not event.get("emergency"):
+                    continue
+                told = interpret(event, None, texts)
+                if told is None:
+                    different.append(f"Home Assistant doesn't tell {event.get('reason')!r}")
+                elif "?" in str(told[1].get("message")):
+                    different.append(f"a gap in Home Assistant's words: {told[1]['message']!r}")
+                else:
+                    said = said or told[1].get("message")
+        names = sorted({str(e.get("reason")) for e in found})
+        detail = f"{len(found)}x, reason {', '.join(names)}"
+        if different:
+            out.append(Result(point, DIFFERENT, f"{detail}: {'; '.join(different)}"))
+        elif missing:
+            out.append(Result(point, MISSING, f"{detail}: {', '.join(missing)}"))
+        else:
+            out.append(Result(point, OK, f"{detail}" + (f", e.g. {said!r}" if said else "")))
+    bits = (state or {}).get("emergency_reason")
+    point = "3.1a robot_state emergency_reason"
+    if bits is None:
+        out.append(
+            Result(
+                point, MISSING if on_os else SKIPPED, "not in robot_state" + ("" if on_os else " (OpenMower has none)")
+            )
+        )
+    elif not isinstance(bits, int) or isinstance(bits, bool):
+        out.append(Result(point, DIFFERENT, f"{bits!r} not the bits as a number"))
+    else:
+        out.append(Result(point, OK, str(bits)))
     return out
 
 
@@ -566,6 +783,8 @@ def summary(results: list[Result]) -> dict[str, int]:
 async def run(args: argparse.Namespace) -> tuple[int, list[Result]]:
     password = args.password or os.environ.get("MOWBITE_MQTT_PASSWORD")
     connect = _point("mqtt", "connect")
+    # Home Assistant's words for the events as it would bundle them
+    reasons_module.load_bundled()
     try:
         await async_probe(args.host, args.port, args.user, password, args.prefix)
     except InvalidAuth:
@@ -583,7 +802,9 @@ async def run(args: argparse.Namespace) -> tuple[int, list[Result]]:
                 await asyncio.sleep(0.1)
         await asyncio.sleep(args.seconds)
         results += check_mqtt(mower)
-        results += await check_rpc(mower, args.plan)
+        history: list[Any] = []
+        results += await check_rpc(mower, args.plan, history)
+        results += check_events([*mower.raw_events, *history], args.target, mower.state)
     except TimeoutError:
         return 2, [*results, Result(connect, MISSING, "connected once, then not again")]
     finally:

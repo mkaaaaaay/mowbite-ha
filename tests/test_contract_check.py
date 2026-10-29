@@ -13,6 +13,7 @@ from scripts.contract_check import (
     Listening,
     Result,
     check_app,
+    check_events,
     check_mqtt,
     check_rpc,
 )
@@ -201,3 +202,77 @@ async def test_app() -> None:
     results = by_name(await check_app(get))
     assert status(results, "/cgi-bin/stats") == DIFFERENT
     assert status(results, "/version.json") == MISSING
+
+
+def by_point(results: list[Result]) -> dict[str, Result]:
+    return {r.point: r for r in results}
+
+
+OS_EVENT = {"t": 1.0, "severity": "warning", "resume": "user", "x": 0.0, "y": 0.0}
+
+
+def test_events_of_3_1a() -> None:
+    events = [
+        {
+            **OS_EVENT,
+            "id": "1",
+            "type": "MOWING_REFUSED",
+            "reason": "BATTERY_LOW",
+            "battery_voltage": 20.6,
+            "limit": 21.0,
+        },
+        {**OS_EVENT, "id": "2", "type": "STATE", "state": "PAUSED", "reason": "POSE_LOST", "resume": "auto"},
+        {**OS_EVENT, "id": "3", "type": "EMERGENCY", "emergency": True, "reason": 5, "severity": "error"},
+        {**OS_EVENT, "id": "4", "type": "POSITION_JUMP", "reason": "GAP", "distance": 0.84, "resume": "auto"},
+        # the same one from the history once more, and OpenMower's pause without a reason
+        {
+            **OS_EVENT,
+            "id": "1",
+            "type": "MOWING_REFUSED",
+            "reason": "BATTERY_LOW",
+            "battery_voltage": 20.6,
+            "limit": 21.0,
+        },
+        {"id": "5", "t": 2.0, "type": "STATE", "state": "PAUSED"},
+    ]
+    results = by_point(check_events(events, "mowbite-os", {"emergency": 1, "emergency_reason": 5}))
+    assert results["3.1a MOWING_REFUSED"].status == OK
+    assert results["3.1a MOWING_REFUSED"].detail.startswith("1x, reason BATTERY_LOW")
+    assert "Mowing not started" in results["3.1a MOWING_REFUSED"].detail
+    assert results["3.1a STATE PAUSED"].status == OK
+    assert results["3.1a EMERGENCY"].status == OK
+    assert results["3.1a POSITION_JUMP"].status == OK
+    assert results["3.1a robot_state emergency_reason"].status == OK
+    # what didn't come is skipped
+    assert results["3.1a RECORDING_REFUSED"].status == SKIPPED
+    assert results["3.1a DRIVE end"].status == SKIPPED
+
+
+def test_events_that_break_3_1a() -> None:
+    events = [
+        # its numbers missing, a name 3.1a doesn't have, free text, no severity
+        {**OS_EVENT, "id": "1", "type": "MOWING_REFUSED", "reason": "BATTERY_LOW"},
+        {**OS_EVENT, "id": "2", "type": "POSITION_JUMP", "reason": "TELEPORT"},
+        {**OS_EVENT, "id": "3", "type": "AREA_SKIPPED", "reason": "skipped by the app"},
+        {"id": "4", "t": 1.0, "type": "RECORDING_REFUSED", "reason": "RING_FEW_POINTS", "points": "2", "limit": 3},
+        {**OS_EVENT, "id": "5", "type": "EMERGENCY", "emergency": True, "reason": [2]},
+    ]
+    results = by_point(check_events(events, "mowbite-os", {"emergency": 0}))
+    assert results["3.1a MOWING_REFUSED"].status == MISSING
+    assert "battery_voltage, limit" in results["3.1a MOWING_REFUSED"].detail
+    assert results["3.1a POSITION_JUMP"].status == DIFFERENT
+    assert "TELEPORT not in 3.1a" in results["3.1a POSITION_JUMP"].detail
+    assert results["3.1a AREA_SKIPPED"].status == DIFFERENT
+    assert results["3.1a RECORDING_REFUSED"].status == DIFFERENT
+    assert "points not a number" in results["3.1a RECORDING_REFUSED"].detail
+    assert results["3.1a EMERGENCY"].status == DIFFERENT
+    assert results["3.1a robot_state emergency_reason"].status == MISSING
+
+
+def test_events_on_openmower() -> None:
+    """OpenMower has no severity or resume and no emergency_reason in robot_state, that's no break there."""
+    events = [{"id": "1", "t": 1.0, "type": "EMERGENCY", "emergency": True, "reason": "9"}]
+    results = by_point(check_events(events, "openmower", {"emergency": 1}))
+    assert results["3.1a EMERGENCY"].status == OK
+    assert results["3.1a robot_state emergency_reason"].status == SKIPPED
+    assert results["3.1a MOWING_REFUSED"].status == SKIPPED
