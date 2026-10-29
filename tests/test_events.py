@@ -146,6 +146,12 @@ def test_every_type_fired_is_declared() -> None:
         )
     ]
     events += [{"type": "GPS", "available": False}, {"type": "EMERGENCY", "emergency": True}, {"type": "EMERGENCY"}]
+    # MowBite OS's own, with their reasons
+    events += [
+        {"type": "MOWING_REFUSED", "reason": "RAIN"},
+        {"type": "STATE", "state": "PAUSED", "reason": "POSE_LOST"},
+        {"type": "POSITION_JUMP", "reason": "GAP"},
+    ]
     fired = {interpret(e, "MOWING", EN)[0] for e in events}
     assert fired == set(EVENT_TYPES)
 

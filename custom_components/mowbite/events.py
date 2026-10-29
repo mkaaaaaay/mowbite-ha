@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .reasons import SEVERITIES, Reasons, loaded, readable
+
 SEVERITY_ERROR = "error"
 SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
@@ -29,7 +31,14 @@ EVENT_TYPES = [
     "emergency_cleared",
     "booted",
     "shutdown",
+    # MowBite OS: why it didn't start, why it paused, the position jumping back after a gap
+    "mowing_refused",
+    "paused",
+    "position_jump",
 ]
+
+# what an event of MowBite OS carries around its reason, the rest of its fields are the reason's numbers
+ENVELOPE = {"id", "t", "type", "x", "y", "job_id", "session_id", "message", "severity", "resume", "reason", "state"}
 
 # why it heads home, from the reason mower_logic gives (mower_logic.cpp): "Manual pause", "Battery voltage critical:
 # 23.1 V", "Battery average voltage low: 24.2 V", "Mow motor over temp: 71 °C", "Rain detected"
@@ -40,7 +49,6 @@ HOME_RAIN = "rain"
 HOME_OTHER = "other"
 
 # MowBite OS skips an area its planner can't plan (the planner's own codes) and mows on: a warning, with why
-SKIPPED_UNPLANNED = ("BODY_OUT", "NO_PLAN", "START_UNREACHABLE")
 
 _NUMBER = re.compile(r"-?\d+(\.\d+)?")
 
@@ -51,10 +59,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "area_started_unnamed": "Mowing an unnamed area",
         "area_skipped": "Area skipped",
         "area_skipped_named": 'Area "{area}" skipped',
-        "area_skipped_why": "{skipped}: {reason}",
-        "skipped_body_out": "the mower's body would stick out past its edges",
-        "skipped_no_plan": "the planner can't plan it",
-        "skipped_start_unreachable": "the mower can't get to where its plan starts",
         "home": "Heading home",
         "home_reason": "Heading home: {reason}",
         "home_paused": "Heading home: paused by you",
@@ -81,6 +85,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "emergency_cleared": "Emergency cleared",
         "booted": "Mower started",
         "shutdown": "Shut down",
+        "mowing_refused": "Mowing not started",
+        "paused": "Paused",
+        "position_jump": "Position jumped",
         "reason_path_failed": "couldn't follow the path",
         "reason_approach_failed": "approach failed",
         "reason_dock_failed": "no contact with the charger",
@@ -94,10 +101,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "area_started_unnamed": "Mäht eine Fläche ohne Namen",
         "area_skipped": "Fläche übersprungen",
         "area_skipped_named": "Fläche „{area}“ übersprungen",
-        "area_skipped_why": "{skipped}: {reason}",
-        "skipped_body_out": "der Mäher würde über ihre Ränder ragen",
-        "skipped_no_plan": "der Planer kann sie nicht planen",
-        "skipped_start_unreachable": "der Mäher kommt nicht zum Anfang ihres Plans",
         "home": "Fährt nach Hause",
         "home_reason": "Fährt nach Hause: {reason}",
         "home_paused": "Heimfahrt: von dir pausiert",
@@ -124,6 +127,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "emergency_cleared": "Notaus aufgehoben",
         "booted": "Mäher gestartet",
         "shutdown": "Heruntergefahren",
+        "mowing_refused": "Mähen nicht gestartet",
+        "paused": "Pausiert",
+        "position_jump": "Position gesprungen",
         "reason_path_failed": "konnte dem Weg nicht folgen",
         "reason_approach_failed": "Anfahrt fehlgeschlagen",
         "reason_dock_failed": "kein Kontakt zur Ladestation",
@@ -154,18 +160,23 @@ def _number(text: str | None) -> float | None:
 
 
 class Texts:
-    """The messages in one language, English for everything there's no translation for."""
+    """The messages in one language, English for everything there's no translation for. MowBite OS's reasons as
+    reasons.json says them, the bundled one unless given"""
 
-    def __init__(self, language: str | None) -> None:
+    def __init__(self, language: str | None, reasons: Reasons | None = None) -> None:
         lang = (language or "en").split("-")[0].lower()
-        self._texts = TEXTS.get(lang, TEXTS["en"])
+        self.lang = lang if lang in TEXTS else "en"
+        self._texts = TEXTS[self.lang]
+        self.reasons = reasons if reasons is not None else loaded()
 
     def __call__(self, key: str, **values: Any) -> str:
         return self._texts.get(key, TEXTS["en"][key]).format(**values)
 
-    def reason(self, reason: str | None) -> str:
+    def reason(self, reason: str | None, event: dict[str, Any] | None = None) -> str:
         if not reason:
             return ""
+        if (text := self.reasons.reason_text(reason, event or {}, self.lang)) is not None:
+            return text
         key = f"reason_{reason}"
         if key in TEXTS["en"]:
             return self(key)
@@ -189,6 +200,9 @@ class EventReader:
                 self.previous, self.state = state, new
             elif isinstance(new, str):
                 self.state = new
+            # MowBite OS says why it paused. one for an emergency stop is the emergency stop's own message
+            if new == "PAUSED" and isinstance(event.get("reason"), str) and event["reason"] != "EMERGENCY":
+                return interpret(event, state, texts)
             return None
         if event.get("type") == "UNDOCKED" and state == "UNDOCKING" and self.previous == "DOCKING":
             return None
@@ -210,6 +224,22 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
         attrs.update({k: v for k, v in extra.items() if v is not None})
         return event_type, attrs
 
+    def told(event_type: str, head: str, severity: str, **extra: Any) -> tuple[str, dict[str, Any]]:
+        """An event of MowBite OS with a fixed reason: in words as the app says it, how bad as the event says"""
+        found = texts.reasons.describe(event, texts.lang)
+        if found is not None:
+            message, said = found
+        else:
+            # without reasons.json: the head, and the event's english message for the reason
+            message, said = texts(head), None
+            why = event.get("message") if isinstance(event.get("message"), str) else None
+            if reason and reason != "MANUAL":
+                message = f"{message}: {why or readable(reason)}"
+        own = event.get("severity")
+        severity = own if own in SEVERITIES else said or severity
+        fields = {k: v for k, v in event.items() if k not in ENVELOPE and isinstance(v, (str, int, float, bool))}
+        return fire(event_type, severity, message, **{**fields, **extra}, reason=reason, resume=event.get("resume"))
+
     match kind:
         case "UNDOCKED":
             return fire("undocked", SEVERITY_INFO, texts("undocked"))
@@ -219,11 +249,18 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             return fire("area_started", SEVERITY_INFO, message, area_name=area)
         case "AREA_SKIPPED":
             area = event.get("area_name") if isinstance(event.get("area_name"), str) else None
+            if reason:
+                return told("area_skipped", "area_skipped", SEVERITY_INFO, area_name=area)
             skipped = texts("area_skipped_named", area=area) if area else texts("area_skipped")
-            if reason in SKIPPED_UNPLANNED:
-                message = texts("area_skipped_why", skipped=skipped, reason=texts(f"skipped_{reason.lower()}"))
-                return fire("area_skipped", SEVERITY_WARNING, message, reason=reason.lower(), area_name=area)
             return fire("area_skipped", SEVERITY_INFO, skipped, area_name=area)
+        case "STATE":
+            if event.get("state") == "PAUSED" and reason:
+                return told("paused", "paused", SEVERITY_INFO if reason == "MANUAL" else SEVERITY_WARNING)
+            return None
+        case "MOWING_REFUSED":
+            return told("mowing_refused", "mowing_refused", SEVERITY_WARNING)
+        case "POSITION_JUMP":
+            return told("position_jump", "position_jump", SEVERITY_WARNING)
         case "DOCKING":
             why = home_reason(reason)
             value = _number(reason)
@@ -264,14 +301,18 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
                 return None
             return fire("gps_lost", SEVERITY_WARNING, texts("gps_lost"))
         case "DOCKING_RETRY":
-            message = texts("docking_retry", n=attempts if attempts is not None else "", reason=texts.reason(reason))
+            why = texts.reason(reason, event)
+            message = texts("docking_retry", n=attempts if attempts is not None else "", reason=why)
             return fire("docking_retry", SEVERITY_WARNING, message.replace("  ", " "), reason=reason, attempts=attempts)
         case "DOCKING_FAILED":
-            message = texts("docking_failed", n=attempts if attempts is not None else "?", reason=texts.reason(reason))
+            why = texts.reason(reason, event)
+            message = texts("docking_failed", n=attempts if attempts is not None else "?", reason=why)
             return fire("docking_failed", SEVERITY_ERROR, message, reason=reason, attempts=attempts)
         case "UNDOCKING_FAILED":
             message = (
-                texts("undocking_failed_reason", reason=texts.reason(reason)) if reason else texts("undocking_failed")
+                texts("undocking_failed_reason", reason=texts.reason(reason, event))
+                if reason
+                else texts("undocking_failed")
             )
             return fire("undocking_failed", SEVERITY_ERROR, message, reason=reason)
         case "NAVIGATION_ERROR":
@@ -281,11 +322,22 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
         case "EMERGENCY":
             if not event.get("emergency"):
                 return fire("emergency_cleared", SEVERITY_INFO, texts("emergency_cleared"))
-            if reason and reason != "0":
-                return fire("emergency", SEVERITY_ERROR, texts("emergency_code", code=reason), reason=reason)
-            return fire("emergency", SEVERITY_ERROR, texts("emergency"))
+            message, extra = emergency_message(event.get("reason"), texts)
+            return fire("emergency", SEVERITY_ERROR, message, **extra)
         case "BOOTED":
             return fire("booted", SEVERITY_INFO, texts("booted"))
         case "SHUTDOWN":
             return fire("shutdown", SEVERITY_INFO, texts("shutdown"))
     return None
+
+
+def emergency_message(code: Any, texts: Texts) -> tuple[str, dict[str, Any]]:
+    """An emergency stop's message from the bits of its reasons (OpenMower sends their number), and the reason."""
+    if isinstance(code, str) and code.isdigit():
+        code = int(code)
+    elif isinstance(code, str) and code:
+        return texts("emergency_code", code=code), {"reason": code}
+    if not isinstance(code, int) or isinstance(code, bool) or code <= 0:
+        return texts("emergency"), {}
+    found = texts.reasons.describe({"type": "EMERGENCY", "emergency": True, "reason": code}, texts.lang)
+    return (found[0] if found else texts("emergency_code", code=code)), {"reason": code}

@@ -120,7 +120,10 @@
               "job_complete": "All areas done",
               "job_reset": "Job dropped",
               "mow_motor_spinup_failed": "Mow motor didn't start",
+              "mowing_refused": "Mowing not started",
               "navigation_error": "Navigation error",
+              "paused": "Paused",
+              "position_jump": "Position jumped",
               "shutdown": "Shut down",
               "undocked": "Left the dock",
               "undocking_failed": "Leaving the dock failed"

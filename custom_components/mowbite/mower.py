@@ -187,6 +187,13 @@ def finite_number(value: Any) -> float | None:
     return float(value)
 
 
+def _emergency_code(reason: Any) -> bool:
+    """Whether it's an emergency stop's reason: mower_logic's as text, or the bits of the reasons as a number."""
+    if isinstance(reason, str):
+        return bool(reason)
+    return isinstance(reason, int) and not isinstance(reason, bool) and reason > 0
+
+
 def finite_numbers(values: Any, count: int) -> list[float] | None:
     """The first count entries of a list as finite numbers, None when it's shorter or one of them isn't one."""
     if not isinstance(values, list) or len(values) < count:
@@ -328,7 +335,7 @@ class Mower:
         self.emergency_event: dict[str, Any] | None = None
         self._emergency_at = 0.0
         # the reason mower_logic gave for a stop robot_state hasn't shown yet, and when (monotonic)
-        self._emergency_reason: tuple[str, float] | None = None
+        self._emergency_reason: tuple[str | int, float] | None = None
 
     @property
     def connected(self) -> bool:
@@ -648,7 +655,11 @@ class Mower:
         event: dict[str, Any] = {"type": "EMERGENCY", "emergency": stopped, "t": self.state_time, "source": "robot_state"}
         told = self._emergency_reason
         self._emergency_reason = None
-        if stopped and told is not None and time.monotonic() - told[1] < EMERGENCY_REASON_WITHIN:
+        # MowBite OS has the bits of its reasons in robot_state, OpenMower only in its EMERGENCY event
+        bits = (self.state or {}).get("emergency_reason")
+        if stopped and _emergency_code(bits):
+            event["reason"] = bits
+        elif stopped and told is not None and time.monotonic() - told[1] < EMERGENCY_REASON_WITHIN:
             event["reason"] = told[0]
         self.emergency_event = event if stopped else None
         self._emergency_at = time.monotonic()
@@ -661,7 +672,7 @@ class Mower:
         # reason is kept for it
         if event["type"] == "EMERGENCY" and event.get("source") != "robot_state":
             reason = event.get("reason")
-            if not event.get("emergency") or not isinstance(reason, str) or not reason:
+            if not event.get("emergency") or not _emergency_code(reason):
                 return
             now = time.monotonic()
             told = self.emergency_event

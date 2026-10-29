@@ -28,6 +28,7 @@ blueprint:
         - undocking_failed
         - navigation_error
         - mow_motor_spinup_failed
+        - mowing_refused
         - job_complete
       selector:
         select:
@@ -43,6 +44,12 @@ blueprint:
               value: navigation_error
             - label: Mow motor didn't start
               value: mow_motor_spinup_failed
+            - label: Mowing not started, with why (MowBite OS)
+              value: mowing_refused
+            - label: Paused, with why (MowBite OS)
+              value: paused
+            - label: Position jumped (MowBite OS)
+              value: position_jump
             - label: GPS lost while mowing
               value: gps_lost
             - label: Docking retry
@@ -71,7 +78,7 @@ blueprint:
               value: shutdown
     skip_paused:
       name: Not when I paused it
-      description: Leaves out "heading home" when you sent the mower home yourself.
+      description: Leaves out "heading home" when you sent the mower home yourself, and a pause you made.
       default: true
       selector:
         boolean:
@@ -109,7 +116,8 @@ conditions:
       {% set event = trigger.to_state.attributes %}
       {{ event.event_type in event_types
          and not event.get('snoozed', false)
-         and not (skip_paused and event.get('reason') == 'paused') }}
+         and not (skip_paused and (event.get('reason') == 'paused'
+                                   or (event.event_type == 'paused' and event.get('reason') == 'MANUAL'))) }}
 
 actions:
   - domain: mobile_app

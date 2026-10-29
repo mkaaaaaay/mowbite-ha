@@ -22,7 +22,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from . import websocket
+from . import reasons, websocket
 from .app import AppSettings, AppStatus, shown_url
 from .const import CONF_APP_URL, CONF_MAP, CONF_PREFIX, CONF_SIZES, DOMAIN
 from .features import ACTION, APP, DATUM, RPC, Features
@@ -85,6 +85,8 @@ type MowbiteConfigEntry = ConfigEntry[MowbiteData]
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """The card and what it talks to, once for all mowers."""
     websocket.async_setup(hass)
+    # MowBite OS's reasons in words, read once
+    await hass.async_add_executor_job(reasons.load_bundled)
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE.parent), False)])
     # a new version of the card has a new url, so browsers don't keep the old one
     version = await hass.async_add_executor_job(

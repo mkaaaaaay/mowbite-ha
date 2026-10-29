@@ -120,7 +120,10 @@
               "job_complete": "Alle Flächen fertig",
               "job_reset": "Job verworfen",
               "mow_motor_spinup_failed": "Mähmotor lief nicht an",
+              "mowing_refused": "Mähen nicht gestartet",
               "navigation_error": "Navigationsfehler",
+              "paused": "Pausiert",
+              "position_jump": "Position gesprungen",
               "shutdown": "Heruntergefahren",
               "undocked": "Dock verlassen",
               "undocking_failed": "Abdocken fehlgeschlagen"

@@ -1,0 +1,28 @@
+{"schema":1,"version":"1.4.0-beta.16+tron","langs":["en","de"],
+"events":{
+"MOWING_REFUSED":{"severity":"warning","variants":[{"en":"Mowing not started","de":"Mähen nicht gestartet"}]},
+"STATE":{"severity":"info","variants":[
+ {"when":{"state":"PAUSED","reason":"MANUAL"},"severity":"info","en":"Paused","de":"Pausiert","with_reason":false},
+ {"when":{"state":"PAUSED","reason":{"present":true}},"severity":"warning","en":"Paused","de":"Pausiert"},
+ {"when":{"state":"MOWING"},"en":"Mowing","de":"Mäht","with_reason":false}]},
+"EMERGENCY":{"severity":"error","variants":[
+ {"when":{"emergency":false},"severity":"info","en":"Emergency cleared","de":"Notaus aufgehoben","with_reason":false},
+ {"en":"Emergency stop","de":"Notaus","reason_is":"emergency_bits"}]},
+"GPS":{"severity":"info","state_dependent":true,"variants":[{"when":{"available":true},"en":"GPS fix","de":"GPS-Fix"},{"en":"GPS lost","de":"GPS verloren"}]},
+"DOCKING":{"severity":"info","reader_logic":true,"variants":[{"en":"Heading home","de":"Fährt nach Hause"}]},
+"DOCKING_FAILED":{"severity":"error","join":{"en":"{head} ({reason})","de":"{head} ({reason})"},"variants":[{"en":"Docking failed after {attempts} tries","de":"Andocken nach {attempts} Versuchen fehlgeschlagen"}]},
+"POSITION_JUMP":{"severity":"warning","variants":[{"when":{"distance":{"present":true}},"en":"Position jumped {distance:2} m","de":"Position um {distance:2} m gesprungen"},{"en":"Position jumped","de":"Position gesprungen"}]}},
+"reasons":{
+"BATTERY_LOW":[{"when":{"battery_voltage":{"present":true},"limit":{"present":true}},"en":"battery low ({battery_voltage:1} V, at least {limit:1} V needed)","de":"Akku niedrig ({battery_voltage:1} V, mindestens {limit:1} V nötig)"},{"when":{"battery_voltage":{"present":true}},"en":"battery low ({battery_voltage:1} V)","de":"Akku niedrig ({battery_voltage:1} V)"},{"en":"battery low","de":"Akku niedrig"}],
+"POSITION_ACCURACY":[{"when":{"action":"point"},"en":"position accurate to {accuracy:2} m, points need {limit:2} m or better","de":"Position auf {accuracy:2} m genau, Punkte brauchen {limit:2} m oder besser"},{"when":{"accuracy":{"present":false}},"en":"position not accurate enough","de":"Position nicht genau genug"},{"en":"position accurate to {accuracy:2} m, {limit:2} m or better needed","de":"Position auf {accuracy:2} m genau, nötig sind {limit:2} m oder besser"}],
+"GAP":[{"en":"back on GPS after a gap","de":"wieder GPS nach einer Lücke"}],
+"RING_FEW_POINTS":[{"en":"a line needs at least {limit} points, it has {points}","de":"eine Linie braucht mindestens {limit} Punkte, sie hat {points}"}],
+"SAVE_FAILED":[{"when":{"code":"TOO_LARGE"},"en":"saving failed: the map got too large","de":"Speichern fehlgeschlagen: die Karte ist zu groß geworden"},{"unless":{"message":{"present":true}},"en":"saving failed","de":"Speichern fehlgeschlagen"}],
+"dock_failed":[{"en":"no contact with the charger","de":"kein Ladekontakt"}],
+"no_gps":[{"en":"no GPS fix","de":"kein GPS-Fix"}]},
+"wrappers":{"RING_":{"unless":{"action":"stop_recording"},"en":"the line can't be closed: {text}","de":"die Linie lässt sich nicht schließen: {text}"}},
+"emergency_bits":{"0":"LATCH","1":"TIMEOUT_INPUTS","2":"STOP","3":"LIFT","4":"LIFT_MULTIPLE","5":"COLLISION","6":"TIMEOUT_HIGH_LEVEL","7":"HIGH_LEVEL","8":"SERVICE_NOT_READY","9":"COLLISION_MULTIPLE","10":"MOWER_RPM_TIMEOUT","11":"MOWER_RPM_LIMIT","12":"FIRMWARE_INCOMPATIBLE"},
+"emergency_text":{"STOP":{"en":"stop button","de":"Stopptaste"},"LIFT":{"en":"lifted","de":"angehoben"},"LIFT_MULTIPLE":{"en":"lifted (several sensors)","de":"angehoben (mehrere Sensoren)"}},
+"emergency_hide":["LATCH"],
+"emergency_hide_with":{"LIFT":"LIFT_MULTIPLE","COLLISION":"COLLISION_MULTIPLE","HIGH_LEVEL":"MOWER_RPM_TIMEOUT"},
+"fallback":{"unknown":"message","else":"name_readable","emergency_code":{"en":"Emergency stop (code {n})","de":"Notaus (Code {n})"},"join":{"en":"{head}: {reason}","de":"{head}: {reason}"}}}
