@@ -78,8 +78,16 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
         if current == "UNDOCKING" and self._before == "DOCKING":
             return LawnMowerActivity.RETURNING
         if current == "IDLE":
+            # driving while idle is neither docked nor standing still, and Home Assistant has no word for it
+            if self.mower.idle_drive is not None:
+                return None
             return LawnMowerActivity.DOCKED if self._in_dock(state) else IDLE
         return ACTIVITIES.get(current)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        doing = self.mower.idle_drive
+        return {"driving_for": doing} if doing is not None else None
 
     def _in_dock(self, state: dict) -> bool:
         if state.get("is_charging"):

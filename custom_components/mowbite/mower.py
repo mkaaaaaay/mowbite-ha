@@ -45,6 +45,13 @@ ACTION_SKIP_PATH = "mower_logic:mowing/skip_path"
 # what sets the mower moving: held back while its emergency stop is on, or while its state or what it takes right
 # now isn't known
 MOVING = frozenset({ACTION_START, ACTION_CONTINUE})
+# what isn't sent to a MowBite OS whose interface this integration doesn't speak: what sets it moving and what
+# releases it. Stopping always goes out
+HELD_ON_MISFIT = MOVING | {ACTION_RESET_EMERGENCY}
+
+# what MowBite OS drives for while its state is IDLE (robot_state's current_sub_state, there in capitals): to a place,
+# a calibration drive, a step of its setup
+IDLE_DRIVES = ("driving", "calibrating", "setup")
 
 # keys listeners can ask for, sensors are "sensor:<id>"
 KEY_STATE = "state"
@@ -315,6 +322,8 @@ class Mower:
         self._change_listeners: list[Callable[[], None]] = []
         # the same event twice (a second subscription, a broker resending) would be a second push
         self._seen: deque[str] = deque(maxlen=200)
+        # MowBite OS with another break level of its interface than this integration speaks (planning sets it)
+        self.misfit = False
         # the emergency stop that's on as listeners were told, None without one, and when (monotonic)
         self.emergency_event: dict[str, Any] | None = None
         self._emergency_at = 0.0
@@ -338,6 +347,15 @@ class Mower:
         """robot_state's pose, empty without one."""
         pose = (self.state or {}).get("pose")
         return pose if isinstance(pose, dict) else {}
+
+    @property
+    def idle_drive(self) -> str | None:
+        """What the mower drives for while its state is IDLE (one of IDLE_DRIVES), None when it doesn't."""
+        state = self.state or {}
+        doing = state.get("current_sub_state")
+        if state.get("current_state") != "IDLE" or not isinstance(doing, str) or doing.lower() not in IDLE_DRIVES:
+            return None
+        return doing.lower()
 
     @property
     def live_position(self) -> dict[str, Any] | None:
@@ -386,6 +404,8 @@ class Mower:
         """
         if not self._connected:
             return "not_connected"
+        if self.misfit and action_id in HELD_ON_MISFIT:
+            return "api_mismatch"
         enabled = self.action_enabled(action_id)
         if enabled is False:
             return "action_unavailable"

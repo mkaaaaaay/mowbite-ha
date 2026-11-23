@@ -67,6 +67,7 @@ REFUSED = {
     "not_connected": "Not connected to the mower",
     "action_unavailable": "The mower doesn't take that right now",
     "emergency_active": "The emergency stop is on, reset it first",
+    "api_mismatch": "MowBite OS on the mower and this integration don't fit each other",
 }
 RPC_TIMEOUT = 30
 # a plan the planner has to work out anew takes longer, the app gives it as long

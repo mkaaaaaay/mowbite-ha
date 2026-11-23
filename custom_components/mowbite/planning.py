@@ -17,9 +17,11 @@ from typing import Any
 import aiomqtt
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
+from .const import DOMAIN, OS_API_BREAK
 from .events import SEVERITY_ERROR, SEVERITY_WARNING, Texts, interpret
 from .features import EVENTS, MAP, RPC, Features
 from .mower import CannotConnect, Mower, RpcError, finite_number, finite_numbers
@@ -45,6 +47,9 @@ LEFTOVERS_BEFORE = 30
 # the log is looked at again this long after the area started, the line may come a moment after the event (seconds)
 LEFTOVERS_RECHECK = 10
 HISTORY_LIST = "events.history.list"
+# what MowBite OS says it is: its name, version and the level of its interface
+SYSTEM_INFO = "system.info"
+OS_NAME = "mowbite-os"
 
 # a plan takes a while when the planner has to plan it anew, after its start it plans every area ahead first
 PLAN_TIMEOUT = 300
@@ -194,6 +199,11 @@ class Planning:
         self.methods: set[str] | None = None
         # the methods and the planner's settings are known
         self._ready = False
+        # system.info's answer on MowBite OS (name, version, platform, api, api_break), None on OpenMower
+        self.system: dict[str, Any] | None = None
+        self._issue_id = f"api_mismatch_{entry.entry_id}"
+        # called when the mower told what it offers
+        self._hello_listeners: list[Callable[[], None]] = []
         # area id -> trimmed plan, for the map as it was when they were asked
         self.plans: dict[str, dict[str, Any]] = {}
         self._plans_for: int | None = None
@@ -240,6 +250,7 @@ class Planning:
 
         def stop() -> None:
             self._stopped = True
+            ir.async_delete_issue(self._hass, DOMAIN, self._issue_id)
             for remove in removes:
                 remove()
             self._cancel_hello_retry()
@@ -253,6 +264,14 @@ class Planning:
 
     def has(self, method: str) -> bool:
         return self.methods is not None and method in self.methods
+
+    def add_hello_listener(self, listener: Callable[[], None]) -> None:
+        self._hello_listeners.append(listener)
+
+    @property
+    def os(self) -> bool:
+        """Whether the mower runs MowBite OS."""
+        return self.system is not None and self.system.get("name") == OS_NAME
 
     @property
     def plan_method(self) -> str | None:
@@ -425,8 +444,9 @@ class Planning:
                     del self._job_starts[old]
         elif kind in ("JOB_COMPLETE", "JOB_RESET"):
             self._leftover_runs = {run for run in self._leftover_runs if run[0] != job_id}
-        elif kind == "BOOTED":
-            # ROS started anew while the broker stayed, what it offers and its planner's settings may have changed
+        elif kind in ("BOOTED", "METHODS_CHANGED"):
+            # ROS started anew while the broker stayed, or MowBite OS says its methods changed (the planner came
+            # after the rest): what it offers and its planner's settings are asked again
             self._hello()
         if kind == "AREA" and event.get("area_id") and self._ready and self.plan_method:
             self._ask(self._async_plan(event["area_id"]))
@@ -500,12 +520,18 @@ class Planning:
                 return
             self.methods = {m for m in methods if isinstance(m, str)}
             self._features.add(RPC + method for method in self.methods)
+            if not await self._async_system():
+                return
             # which way plans are asked depends on the planner's settings, nothing is planned before they came
             if not await self._async_settings():
                 return
             told = True
             self._ready = True
             self._hello_wait = HELLO_RETRY
+            # a plan that didn't come before was asked of what the mower offered then
+            self._failed.clear()
+            for listener in list(self._hello_listeners):
+                listener()
             await self._async_history()
             await self._async_after_job()
         finally:
@@ -515,6 +541,31 @@ class Planning:
                 self._hello()
             elif not told:
                 self._retry_hello()
+
+    async def _async_system(self) -> bool:
+        """What MowBite OS says it is, False when the mower has system.info and didn't answer it. With another break
+        level of its interface than this integration speaks nothing is sent that sets the mower moving or releases
+        it, and a repair says so. OpenMower has no system.info and nothing is held"""
+        info = await self._rpc(SYSTEM_INFO, {}) if self.has(SYSTEM_INFO) else None
+        if self.has(SYSTEM_INFO) and not isinstance(info, dict):
+            return False
+        self.system = {key: info.get(key) for key in ("name", "version", "platform", "api", "api_break")} if info else None
+        level = (self.system or {}).get("api_break")
+        self._mower.misfit = self.os and isinstance(level, int) and not isinstance(level, bool) and level != OS_API_BREAK
+        if self._mower.misfit:
+            ir.async_create_issue(
+                self._hass,
+                DOMAIN,
+                self._issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="api_mismatch",
+                translation_placeholders={"name": self._entry.title, "os": str(level), "own": str(OS_API_BREAK)},
+            )
+        else:
+            ir.async_delete_issue(self._hass, DOMAIN, self._issue_id)
+        self._mower.notify(KEY_PLANNING)
+        return True
 
     @callback
     def _retry_hello(self) -> None:

@@ -94,6 +94,11 @@ const DE = {
   "The mower doesn't take that right now.": 'Das nimmt der Mäher gerade nicht an.',
   'Not connected to the mower.': 'Keine Verbindung zum Mäher.',
   'Resetting the emergency stop from here is switched off.': 'Das Zurücksetzen des Notaus von hier ist ausgeschaltet.',
+  "MowBite OS on the mower and this integration don't fit each other, update the integration.":
+    'MowBite OS auf dem Mäher und diese Integration passen nicht zusammen, bitte die Integration aktualisieren.',
+  Driving: 'Fährt',
+  'Calibration drive': 'Kalibrierfahrt',
+  'Setup drive': 'Einrichtungsfahrt',
   'waiting for the mower…': 'warte auf den Mäher…',
   'connecting…': 'verbinde…',
   'Drop the interrupted job': 'Unterbrochenen Job verwerfen',
@@ -695,7 +700,10 @@ const ACTION_ERRORS = {
   action_unavailable: "The mower doesn't take that right now.",
   not_connected: 'Not connected to the mower.',
   reset_disabled: 'Resetting the emergency stop from here is switched off.',
+  api_mismatch: "MowBite OS on the mower and this integration don't fit each other, update the integration.",
 };
+// what MowBite OS drives for while its state is IDLE (robot_state's current_sub_state)
+const IDLE_DRIVES = {DRIVING: 'Driving', CALIBRATING: 'Calibration drive', SETUP: 'Setup drive'};
 // volts on the charging contacts above which the mower counts as in the dock, the mower's own rule (as lawn_mower.py)
 const DOCK_VOLTS = 5;
 // half the mower's length, m, when the app draws it at its real size
@@ -3056,6 +3064,9 @@ class MowbiteCard extends HTMLElement {
     // left on in the dock it says so, it's why the map shows
     if (state.current_state === 'AREA_RECORDING')
       return {title: charger ? this._t('Recording mode, in the dock') : this._t('Recording an area'), tone: 'live'};
+    // idle and driving all the same (to a place, a calibration, a step of the setup): not docked and not waiting
+    const drive = state.current_state === 'IDLE' ? IDLE_DRIVES[state.current_sub_state] : null;
+    if (drive) return {title: this._t(drive), tone: 'live'};
     if (docked)
       return chargeState === 'Done'
         ? {title: this._t('Charged, in the dock'), tone: 'good'}

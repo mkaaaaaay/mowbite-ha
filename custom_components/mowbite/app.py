@@ -12,10 +12,13 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import aiohttp
+import aiomqtt
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from yarl import URL
+
+from .mower import CannotConnect, RpcError, finite_number
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -306,7 +309,10 @@ def schedule_starts(schedule: dict[str, Any] | None, start: datetime, end: datet
 
 def next_start(schedule: dict[str, Any] | None, now: datetime) -> datetime | None:
     """When the schedule starts the mower next (MowBite's nextStart, without what the scheduler may still leave out:
-    the dark, rain, a low battery)"""
+    the dark, rain, a low battery). MowBite OS tells it itself"""
+    if schedule and "next_start" in schedule:
+        t = schedule["next_start"]
+        return datetime.fromtimestamp(t, now.tzinfo) if t is not None else None
     later = [s["start"] for s in schedule_starts(schedule, now, now + timedelta(days=8)) if s["start"] > now]
     return later[0] if later else None
 
@@ -358,6 +364,138 @@ def parse_schedule_log(text: str) -> dict[str, Any]:
         elif words[1].startswith("skip_"):
             out["skipped"] = t
             out["skip_reason"] = words[1][len("skip_") :]
+    return out
+
+
+# On MowBite OS the schedule and the counts are the OS's own, asked over rpc (schedule.get, schedule.set,
+# schedule.log, stats.get, stats.part_done, stats.part_due). Here they become what the app's text files become above
+SCHEDULE_GET = "schedule.get"
+SCHEDULE_SET = "schedule.set"
+SCHEDULE_LOG = "schedule.log"
+STATS_GET = "stats.get"
+STATS_PART_DONE = "stats.part_done"
+STATS_PART_DUE = "stats.part_due"
+# the counts of the last days are enough for today's (s)
+STATS_BACK = 2 * 86400
+
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _pause(pause: Any) -> dict[str, Any] | None:
+    if not isinstance(pause, dict) or not isinstance(pause.get("until"), str):
+        return None
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", pause["until"]):
+        return None
+    areas = pause.get("areas")
+    if areas != "all":
+        areas = [area for area in areas if isinstance(area, str)] if isinstance(areas, list) else []
+    return {"until": pause["until"], "areas": areas}
+
+
+def schedule_from_rpc(result: Any) -> dict[str, Any] | None:
+    """schedule.get's (or schedule.set's) answer as parse_schedule gives the app's, with its version for the next
+    change and the next start as the OS tells it. None when it's no schedule"""
+    told = result.get("schedule") if isinstance(result, dict) else None
+    if not isinstance(told, dict) or _int(told.get("enabled")) is None:
+        return None
+    plans = [plan for plan in told.get("plans") or [] if isinstance(plan, dict)] if isinstance(told.get("plans"), list) else []
+    starts = []
+    for plan in plans:
+        time_of_day, end = plan.get("time"), plan.get("end")
+        if not isinstance(time_of_day, str) or not _hhmm(time_of_day):
+            continue
+        days = plan.get("days") if isinstance(plan.get("days"), list) else []
+        areas = plan.get("areas") if isinstance(plan.get("areas"), list) else []
+        starts.append(
+            {
+                "days": [day for day in days if _int(day) is not None and 1 <= day <= 7],
+                "time": time_of_day,
+                "end": end if isinstance(end, str) and _hhmm(end) else None,
+                "areas": [area for area in areas if isinstance(area, str)],
+            }
+        )
+
+    def switch(key: str) -> bool | None:
+        value = _int(told.get(key))
+        return None if value is None else value == 1
+
+    next_at = result.get("next_start")
+    return {
+        "enabled": told["enabled"] == 1,
+        "plans": len(plans),
+        "starts": starts,
+        "pause": _pause(told.get("pause")),
+        "minbattery": _int(told.get("min_battery")),
+        "skiprain": switch("skip_rain"),
+        "skipforecast": switch("skip_forecast"),
+        "version": _int(result.get("version")),
+        "next_start": next_at if _int(next_at) is not None else None,
+    }
+
+
+# the schedule's lines as the app's file has them, by what schedule.set calls them
+_OS_KEYS = {"enabled": "enabled", "skiprain": "skip_rain", "skipforecast": "skip_forecast", "minbattery": "min_battery"}
+
+
+def schedule_changes(lines: dict[str, str | None]) -> dict[str, Any]:
+    """Lines of the app's schedule (async_schedule_set) as the keys schedule.set takes."""
+    out: dict[str, Any] = {}
+    for key, value in lines.items():
+        if key == "pause":
+            words = (value or "").split()
+            areas: Any = "all" if words[1:] == ["all"] else (words[1].split(",") if len(words) > 1 else [])
+            out["pause"] = {"until": words[0], "areas": areas} if words else None
+        elif key in _OS_KEYS and value is not None and value.isdigit():
+            out[_OS_KEYS[key]] = int(value)
+        else:
+            raise AppRefused
+    return out
+
+
+def schedule_log_from_rpc(result: Any) -> dict[str, Any] | None:
+    """schedule.log's answer as parse_schedule_log gives the app's: the newest start and the newest skipped one."""
+    entries = result.get("entries") if isinstance(result, dict) else None
+    if not isinstance(entries, list):
+        return None
+    out: dict[str, Any] = {"started": None, "skipped": None, "skip_reason": None}
+    for entry in entries:
+        if not isinstance(entry, dict) or _int(entry.get("t")) is None or not isinstance(entry.get("what"), str):
+            continue
+        t, what = entry["t"], entry["what"]
+        if what == "started" and (out["started"] is None or t >= out["started"]):
+            out["started"] = t
+        elif what.startswith("skip_") and (out["skipped"] is None or t >= out["skipped"]):
+            out["skipped"] = t
+            out["skip_reason"] = what[len("skip_") :]
+    return out
+
+
+def stats_from_rpc(result: Any) -> dict[str, Any] | None:
+    """stats.get's answer as parse_stats gives the app's. None when it has no total."""
+    total = result.get("total") if isinstance(result, dict) else None
+    keys = (("blade", "blade_s"), ("mowed", "mowed_m"), ("driven", "driven_m"), ("runs", "runs"))
+
+    def counts(row: Any) -> dict[str, float] | None:
+        if not isinstance(row, dict):
+            return None
+        numbers = {name: finite_number(row.get(key)) for name, key in keys}
+        return None if None in numbers.values() else numbers
+
+    out: dict[str, Any] = {"since": finite_number(result.get("since")) if isinstance(result, dict) else None, "total": counts(total), "hours": [], "parts": {}}
+    if out["total"] is None:
+        return None
+    for hour in result.get("hours") if isinstance(result.get("hours"), list) else []:
+        row = counts(hour)
+        if row is not None and finite_number(hour.get("t")) is not None:
+            out["hours"].append({"t": hour["t"], **row})
+    for part in result.get("parts") if isinstance(result.get("parts"), list) else []:
+        if not isinstance(part, dict) or not isinstance(part.get("key"), str):
+            continue
+        due, base, done = (finite_number(part.get(key)) for key in ("due_h", "base_blade_s", "done_at"))
+        if None not in (due, base, done):
+            out["parts"][part["key"]] = {"due_hours": due, "base_blade": base, "done_at": done}
     return out
 
 
@@ -450,6 +588,10 @@ class AppStatus:
         self._listeners: list[Callable[[], None]] = []
         # the schedule is read, changed and saved as a whole, one change at a time
         self._schedule_lock = asyncio.Lock()
+        # the mower's rpc and whether it offers a method, once it told (use_mower): on MowBite OS the schedule and
+        # the counts are asked there, not in the app
+        self._rpc: Callable[..., Any] | None = None
+        self._offers: Callable[[str], bool] = lambda method: False
 
     def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         self._listeners.append(listener)
@@ -461,12 +603,26 @@ class AppStatus:
         source = "system" if endpoint == "wifi" else "stats" if endpoint.startswith("maint_") else endpoint
         return source == "version" or getattr(self, source) is not None
 
+    def use_mower(self, rpc: Callable[..., Any], offers: Callable[[str], bool]) -> None:
+        """The mower's rpc and what it offers of it."""
+        self._rpc = rpc
+        self._offers = offers
+
+    async def _ask(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        """One of the mower's rpcs, None when it doesn't answer."""
+        if self._rpc is None:
+            return None
+        try:
+            return await self._rpc(method, params or {})
+        except (RpcError, CannotConnect, TimeoutError, aiomqtt.MqttError) as err:
+            _LOGGER.debug("%s didn't come: %s", method, err)
+            return None
+
     async def async_start(self) -> Callable[[], None]:
         """Reads them soon and every minute, returns how to stop. Not waited for: five addresses that don't answer
-        would hold up the start"""
-        if not self._url:
-            return lambda: None
-        self._refresh(None)
+        would hold up the start. Without an address only what the mower itself tells over rpc"""
+        if self._url:
+            self._refresh(None)
         return async_track_time_interval(self._hass, self._refresh, STATUS_REFRESH)
 
     @callback
@@ -504,10 +660,14 @@ class AppStatus:
 
     async def async_part_done(self, part: str) -> None:
         """The part was seen to now, its blade hours start from 0. Raises AppRefused."""
+        if self._offers(STATS_PART_DONE):
+            return await self._async_part(STATS_PART_DONE, {"part": part})
         await self._stats_post(f"{STATS_PATH}?done={part}")
 
     async def async_part_due(self, part: str, hours: int) -> None:
         """After how many blade hours the part is due again (1 to 5000). Raises AppRefused."""
+        if self._offers(STATS_PART_DUE):
+            return await self._async_part(STATS_PART_DUE, {"part": part, "hours": hours})
         await self._stats_post(f"{STATS_PATH}?due={part}&h={hours}")
 
     async def _stats_post(self, path: str) -> None:
@@ -517,6 +677,18 @@ class AppStatus:
             raise AppRefused
         self.stats = stats
         self._changed()
+
+    async def _async_part(self, method: str, params: dict[str, Any]) -> None:
+        """A part seen to or its hours on MowBite OS, then the counts as they are."""
+        if await self._ask(method, params) is None or not await self._async_stats():
+            raise AppRefused
+        self._changed()
+
+    async def _async_stats(self) -> bool:
+        stats = stats_from_rpc(await self._ask(STATS_GET, {"from": int(time.time()) - STATS_BACK}))
+        if stats is not None:
+            self.stats = stats
+        return stats is not None
 
     async def async_schedule_set(self, lines: dict[str, str | None]) -> None:
         """Sets some of the schedule's lines by their first word (None takes it out), all the others as the app
@@ -528,6 +700,22 @@ class AppStatus:
         it was read minutes ago), nothing saved when there are none. One change at a time: two at once would each
         save the schedule without the other's line. Raises AppRefused."""
         async with self._schedule_lock:
+            if self._offers(SCHEDULE_SET):
+                # the OS takes only the keys that change, with the version they were read at
+                schedule = schedule_from_rpc(await self._ask(SCHEDULE_GET))
+                if schedule is None:
+                    raise AppRefused
+                if not (lines := change(schedule)):
+                    return
+                changed = {"schedule": schedule_changes(lines)}
+                if schedule["version"] is not None:
+                    changed["version"] = schedule["version"]
+                schedule = schedule_from_rpc(await self._ask(SCHEDULE_SET, changed))
+                if schedule is None:
+                    raise AppRefused
+                self.schedule = schedule
+                self._changed()
+                return
             text = await self._get(SCHEDULE_PATH) if self._url else None
             if text is None or not is_schedule(text):
                 raise AppRefused
@@ -572,10 +760,35 @@ class AppStatus:
         self.art_api = art if isinstance(art, int) and not isinstance(art, bool) else None
         self.level = level if isinstance(level, int) and not isinstance(level, bool) else None
 
+    async def async_refresh_mower(self) -> None:
+        """What MowBite OS keeps itself, asked over its rpc: the schedule, its log and the counts."""
+        found: list[str] = []
+        await self._async_mower(found)
+        if found:
+            self._found(found)
+        self._age(found)
+        self._changed()
+
+    async def _async_mower(self, found: list[str]) -> None:
+        if self._offers(SCHEDULE_GET) and (schedule := schedule_from_rpc(await self._ask(SCHEDULE_GET))) is not None:
+            self.schedule = schedule
+            found.append("schedule")
+        if self._offers(SCHEDULE_LOG) and (log := schedule_log_from_rpc(await self._ask(SCHEDULE_LOG))) is not None:
+            self.schedule_log = log
+            found.append("schedule_log")
+        if self._offers(STATS_GET) and await self._async_stats():
+            found.append("stats")
+            found.extend(f"maint_{part}" for part in (self.stats or {}).get("parts", {}))
+
     async def async_refresh(self) -> None:
         found: list[str] = []
         n = self._round
         self._round += 1
+        if not self._url:
+            # no app to ask: only what the mower itself tells
+            if n % SCHEDULE_EVERY == 0:
+                await self.async_refresh_mower()
+            return
         if n % VERSION_EVERY == 0 and (text := await self._get(VERSION_PATH)) is not None:
             try:
                 info = json.loads(text)
@@ -593,13 +806,23 @@ class AppStatus:
             if isinstance(system.get("wifi_signal"), float) and not system.get("remote"):
                 found.append("wifi")
         if n % SCHEDULE_EVERY == 0:
-            if (text := await self._get(SCHEDULE_PATH)) is not None and is_schedule(text):
+            # one place for each: what the mower offers over rpc is its own, the app's container rests there
+            await self._async_mower(found)
+            if (
+                not self._offers(SCHEDULE_GET)
+                and (text := await self._get(SCHEDULE_PATH)) is not None
+                and is_schedule(text)
+            ):
                 self.schedule = parse_schedule(text)
                 found.append("schedule")
-            if (text := await self._get(SCHEDULE_LOG_PATH)) is not None:
+            if not self._offers(SCHEDULE_LOG) and (text := await self._get(SCHEDULE_LOG_PATH)) is not None:
                 self.schedule_log = parse_schedule_log(text)
                 found.append("schedule_log")
-            if (text := await self._get(STATS_PATH)) is not None and (stats := parse_stats(text))["total"] is not None:
+            if (
+                not self._offers(STATS_GET)
+                and (text := await self._get(STATS_PATH)) is not None
+                and (stats := parse_stats(text))["total"] is not None
+            ):
                 self.stats = stats
                 found.append("stats")
                 found.extend(f"maint_{part}" for part in stats["parts"])

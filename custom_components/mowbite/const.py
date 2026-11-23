@@ -32,5 +32,9 @@ _MODELS = _models()
 MOWER_MODELS: dict[str, dict[str, float]] = {key: model["sizes"] for key, model in _MODELS.items()}
 MOWER_LABELS: dict[str, str] = {key: model["label"] for key, model in _MODELS.items()}
 
+# the break level of MowBite OS's interface this integration speaks (system.info's api_break). On a mower with another
+# one, something it reads or sends may mean something else
+OS_API_BREAK = 1
+
 DEFAULT_PORT = 1883
 DEFAULT_NAME = "OpenMower"

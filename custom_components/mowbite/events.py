@@ -39,6 +39,9 @@ HOME_HOT = "hot"
 HOME_RAIN = "rain"
 HOME_OTHER = "other"
 
+# MowBite OS skips an area its planner can't plan (the planner's own codes) and mows on: a warning, with why
+SKIPPED_UNPLANNED = ("BODY_OUT", "NO_PLAN", "START_UNREACHABLE")
+
 _NUMBER = re.compile(r"-?\d+(\.\d+)?")
 
 TEXTS: dict[str, dict[str, str]] = {
@@ -47,6 +50,11 @@ TEXTS: dict[str, dict[str, str]] = {
         "area_started": 'Mowing "{area}"',
         "area_started_unnamed": "Mowing an unnamed area",
         "area_skipped": "Area skipped",
+        "area_skipped_named": 'Area "{area}" skipped',
+        "area_skipped_why": "{skipped}: {reason}",
+        "skipped_body_out": "the mower's body would stick out past its edges",
+        "skipped_no_plan": "the planner can't plan it",
+        "skipped_start_unreachable": "the mower can't get to where its plan starts",
         "home": "Heading home",
         "home_reason": "Heading home: {reason}",
         "home_paused": "Heading home: paused by you",
@@ -85,6 +93,11 @@ TEXTS: dict[str, dict[str, str]] = {
         "area_started": "Mäht „{area}“",
         "area_started_unnamed": "Mäht eine Fläche ohne Namen",
         "area_skipped": "Fläche übersprungen",
+        "area_skipped_named": "Fläche „{area}“ übersprungen",
+        "area_skipped_why": "{skipped}: {reason}",
+        "skipped_body_out": "der Mäher würde über ihre Ränder ragen",
+        "skipped_no_plan": "der Planer kann sie nicht planen",
+        "skipped_start_unreachable": "der Mäher kommt nicht zum Anfang ihres Plans",
         "home": "Fährt nach Hause",
         "home_reason": "Fährt nach Hause: {reason}",
         "home_paused": "Heimfahrt: von dir pausiert",
@@ -205,7 +218,12 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             message = texts("area_started", area=area) if area else texts("area_started_unnamed")
             return fire("area_started", SEVERITY_INFO, message, area_name=area)
         case "AREA_SKIPPED":
-            return fire("area_skipped", SEVERITY_INFO, texts("area_skipped"))
+            area = event.get("area_name") if isinstance(event.get("area_name"), str) else None
+            skipped = texts("area_skipped_named", area=area) if area else texts("area_skipped")
+            if reason in SKIPPED_UNPLANNED:
+                message = texts("area_skipped_why", skipped=skipped, reason=texts(f"skipped_{reason.lower()}"))
+                return fire("area_skipped", SEVERITY_WARNING, message, reason=reason.lower(), area_name=area)
+            return fire("area_skipped", SEVERITY_INFO, skipped, area_name=area)
         case "DOCKING":
             why = home_reason(reason)
             value = _number(reason)

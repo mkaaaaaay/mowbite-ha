@@ -35,12 +35,12 @@ from . import MowbiteConfigEntry, MowbiteData
 from .app import SKIP_REASONS, AppStatus, next_start, part_hours_left, skip_reason, stats_since
 from .entity import MowbiteEntity, async_add_when_there
 from .features import APP, EVENTS, MAP, RPC
-from .mower import KEY_STATE, Mower, finite_number
+from .mower import IDLE_DRIVES, KEY_STATE, Mower, finite_number
 from .planning import DRIVE, HISTORY, KEY_PLANNING, LEFTOVERS, PLAN, PLANNER_PLAN, mow_areas
 
 PARALLEL_UPDATES = 0
 
-STATES = ["idle", "mowing", "docking", "undocking", "paused", "area_recording"]
+STATES = ["idle", "mowing", "docking", "undocking", "paused", "area_recording", *IDLE_DRIVES]
 
 
 def _percent(key: str) -> Callable[[Mower], Any]:
@@ -52,7 +52,7 @@ def _percent(key: str) -> Callable[[Mower], Any]:
 
 
 def _state(mower: Mower) -> str | None:
-    state = str((mower.state or {}).get("current_state", "")).lower()
+    state = mower.idle_drive or str((mower.state or {}).get("current_state", "")).lower()
     return state if state in STATES else None
 
 

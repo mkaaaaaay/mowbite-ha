@@ -346,7 +346,10 @@
           "idle": "Bereit",
           "mowing": "Mäht",
           "paused": "Pausiert",
-          "undocking": "Verlässt das Dock"
+          "undocking": "Verlässt das Dock",
+          "driving": "Fährt",
+          "calibrating": "Kalibrierfahrt",
+          "setup": "Einrichtungsfahrt"
         }
       },
       "tightest_place": {
@@ -438,6 +441,9 @@
     },
     "longer_pause": {
       "message": "In MowBite sind einige Flächen länger als heute pausiert, „Heute nicht mähen“ würde diese Pause beenden. Bitte in MowBite ändern."
+    },
+    "api_mismatch": {
+      "message": "MowBite OS auf dem Mäher und diese Integration passen nicht zusammen. Aktualisiere die Integration, bis dahin hält sie den Mäher nur an."
     }
   },
   "options": {
@@ -494,6 +500,10 @@
     "app_unreachable": {
       "title": "MowBite antwortet nicht ({name})",
       "description": "Home Assistant erreicht die MowBite-App unter {url} für {name} nicht, obwohl der Mäher antwortet. Ohne sie fehlen der Karte das Aussehen aus der App, das WLAN, der Zeitplan und mehr.\n\nPrüfe die Adresse unter Einstellungen, Geräte & Dienste, MowBite for OpenMower, Konfigurieren. MowBite läuft meist auf dem Mäher auf Port 8082, zum Beispiel http://openmower:8082."
+    },
+    "api_mismatch": {
+      "title": "MowBite OS auf {name} passt nicht zu dieser Integration",
+      "description": "MowBite OS auf {name} spricht Stufe {os} seiner Schnittstelle, diese Integration Stufe {own}: Was sie vom Mäher liest oder ihm sendet, kann dort etwas anderes bedeuten. Bis beides passt, startet die Integration den Mäher nicht, lässt ihn nicht weiterfahren und setzt seinen Notaus nicht zurück. Pausieren und Heimschicken gehen weiter.\n\nAktualisiere MowBite for OpenMower in HACS oder MowBite OS auf dem Mäher, je nachdem, was älter ist."
     }
   }
 }

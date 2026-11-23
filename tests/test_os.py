@@ -1,0 +1,421 @@
+"""A mower running MowBite OS: the level of its interface, driving while idle, areas it skips, and its own schedule
+and counts over rpc."""
+
+from __future__ import annotations
+
+import copy
+from datetime import datetime, timedelta
+from typing import Any
+from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
+
+import pytest
+from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+
+from custom_components.mowbite import app as app_module
+from custom_components.mowbite import planning as planning_module
+from custom_components.mowbite.app import (
+    next_start,
+    schedule_changes,
+    schedule_from_rpc,
+    schedule_log_from_rpc,
+    stats_from_rpc,
+)
+from custom_components.mowbite.const import CONF_APP_URL, DOMAIN, OS_API_BREAK
+from custom_components.mowbite.events import Texts, interpret
+from custom_components.mowbite.mower import Mower, RpcError
+
+from .conftest import ROBOT_STATE, app_status, send
+from .test_planning import PLANNER_ANSWERS, FakeRpc, setup_mower
+
+MOWER = "lawn_mower.openmower"
+START = "mower_logic:idle/start_mowing"
+SYSTEM = {"name": "mowbite-os", "version": "0.9.0", "platform": "tron", "schema": 3, "api": 53, "api_break": OS_API_BREAK}
+SCHEDULE = {
+    "schema": 1,
+    "version": 7,
+    "clock_ok": True,
+    "clock_reason": None,
+    "available": True,
+    "reason": None,
+    "next_start": 1795000000,
+    "schedule": {
+        "enabled": 0,
+        "min_battery": 60,
+        "skip_rain": 1,
+        "skip_forecast": 0,
+        "forecast_hours": 1,
+        "skip_cold": 0,
+        "min_temp": 5,
+        "tz": "CET-1CEST,M3.5.0,M10.5.0/3",
+        "plans": [{"days": [1, 3, 5], "time": "10:00", "areas": ["front"], "end": "12:00", "dark": 0, "sunset": 0, "fresh": 0}],
+        "pause": None,
+    },
+    "sun": {"rise": None, "set": None},
+}
+STATS = {
+    "schema": 1,
+    "since": 1000,
+    "from": 5000,
+    "total": {"blade_s": 36000, "mowed_m": 5000.0, "driven_m": 1200.0, "runs": 12},
+    "hours": [{"t": 7200, "blade_s": 1800, "mowed_m": 300.0, "driven_m": 50.0, "runs": 1}],
+    "parts": [
+        {"key": "blade", "due_h": 60, "base_blade_s": 7200, "done_at": 0},
+        {"key": "clean", "due_h": 5, "base_blade_s": 0, "done_at": 0},
+    ],
+}
+OS_METHODS = [
+    *PLANNER_ANSWERS["rpc.methods"],
+    "system.info",
+    "schedule.get",
+    "schedule.set",
+    "schedule.log",
+    "stats.get",
+    "stats.part_done",
+    "stats.part_due",
+]
+
+
+def os_answers(**more: Any) -> dict[str, Any]:
+    return {**PLANNER_ANSWERS, "rpc.methods": OS_METHODS, "system.info": SYSTEM, **more}
+
+
+async def test_the_interface_fits(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    mower = await setup_mower(hass, entry, FakeRpc(os_answers()))
+    planning = entry.runtime_data.planning
+    assert planning.os and planning.system["api"] == 53
+    assert mower.refusal(START) is None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"api_mismatch_{entry.entry_id}") is None
+
+
+async def test_another_level_of_the_interface(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    """MowBite OS broke its interface since this integration: nothing that sets the mower moving or releases it
+    goes out, stopping does, and a repair says to update."""
+    rpc = FakeRpc(os_answers(**{"system.info": {**SYSTEM, "api_break": OS_API_BREAK + 1}}))
+    mower = await setup_mower(hass, entry, rpc)
+    send(mower, "actions/json", [{"action_id": action, "enabled": 1} for action in mower.actions])
+    await hass.async_block_till_done()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"api_mismatch_{entry.entry_id}")
+    assert issue is not None
+    assert issue.translation_placeholders == {"name": "OpenMower", "os": str(OS_API_BREAK + 1), "own": str(OS_API_BREAK)}
+    with patch.object(mower, "async_action", AsyncMock()) as action:
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call("lawn_mower", "start_mowing", {ATTR_ENTITY_ID: MOWER}, blocking=True)
+        assert err.value.translation_key == "api_mismatch"
+        assert mower.refusal("mower_logic:mowing/continue") == "api_mismatch"
+        assert mower.refusal("mower_logic/reset_emergency") == "api_mismatch"
+        action.assert_not_awaited()
+        for service, sent in (("pause", "mower_logic:mowing/pause"), ("dock", "mower_logic:mowing/abort_mowing")):
+            await hass.services.async_call("lawn_mower", service, {ATTR_ENTITY_ID: MOWER}, blocking=True)
+            assert action.await_args.args == (sent,)
+
+    # updated to one that fits, the OS says its methods changed: asked again, the hold and the repair go
+    rpc.answers["system.info"] = SYSTEM
+    send(mower, "events/json", {"type": "METHODS_CHANGED", "added": [], "removed": [], "id": "m1"})
+    await hass.async_block_till_done()
+    assert mower.refusal(START) is None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"api_mismatch_{entry.entry_id}") is None
+
+
+async def test_openmower_is_never_held(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    """No system.info, or one that isn't MowBite OS's: nothing to fit."""
+    mower = await setup_mower(hass, entry, FakeRpc(PLANNER_ANSWERS))
+    assert not entry.runtime_data.planning.os and mower.refusal(START) is None
+    await hass.config_entries.async_unload(entry.entry_id)
+
+    other = MockConfigEntry(domain=DOMAIN, title="Other", unique_id="other:1883/", data=dict(entry.data))
+    rpc = FakeRpc(os_answers(**{"system.info": {"name": "something-else", "api_break": 9}}))
+    mower = await setup_mower(hass, other, rpc)
+    assert not other.runtime_data.planning.os and mower.refusal(START) is None
+
+
+async def test_the_planner_comes_after_the_rest(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None
+) -> None:
+    """The OS lists its methods before its planner is up, then says they changed: asked again, the plans come."""
+    late = os_answers()
+    late["rpc.methods"] = [method for method in OS_METHODS if not method.startswith("planner.")]
+    rpc = FakeRpc(late)
+    mower = await setup_mower(hass, entry, rpc)
+    send(mower, "map/json", {"areas": [{"id": "front", "properties": {"type": "mow"}, "outline": []}]})
+    await hass.async_block_till_done()
+    assert not any(method == "planner.plan" for method, _ in rpc.calls)
+    rpc.answers["rpc.methods"] = OS_METHODS
+    send(mower, "events/json", {"type": "METHODS_CHANGED", "added": ["planner.plan"], "removed": [], "id": "m1"})
+    await hass.async_block_till_done()
+    assert ("planner.plan", {"area_id": "front"}) in rpc.calls
+
+
+async def test_system_info_asked_again(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, freezer: Any
+) -> None:
+    answers = os_answers()
+    info = answers.pop("system.info")
+    rpc = FakeRpc(answers)
+    mower = await setup_mower(hass, entry, rpc)
+    planning = entry.runtime_data.planning
+    assert planning.system is None and planning.plan_method is None
+    rpc.answers["system.info"] = info
+    freezer.tick(timedelta(seconds=planning_module.HELLO_RETRY + 1))
+    async_fire_time_changed(hass)
+    send(mower, "robot_state/json", ROBOT_STATE)
+    await hass.async_block_till_done()
+    assert planning.os
+
+
+@pytest.mark.parametrize(("doing", "shown"), [("DRIVING", "driving"), ("CALIBRATING", "calibrating"), ("SETUP", "setup")])
+async def test_driving_while_idle(hass: HomeAssistant, mower: Mower, doing: str, shown: str) -> None:
+    """MowBite OS drives to a place, for a calibration or a setup step with its state IDLE: that's neither docked
+    nor standing on the lawn."""
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_sub_state": doing})
+    await hass.async_block_till_done()
+    state = hass.states.get(MOWER)
+    assert state.state == "unknown"
+    assert state.attributes["driving_for"] == shown
+    assert hass.states.get("sensor.openmower_state").state == shown
+    # back to plain idle in the dock
+    send(mower, "robot_state/json", ROBOT_STATE)
+    await hass.async_block_till_done()
+    state = hass.states.get(MOWER)
+    assert state.state == "docked" and "driving_for" not in state.attributes
+    assert hass.states.get("sensor.openmower_state").state == "idle"
+    # another state's sub state is that state's own
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "DOCKING", "current_sub_state": doing})
+    await hass.async_block_till_done()
+    assert hass.states.get(MOWER).state == "returning"
+
+
+def test_an_area_skipped_because_it_cant_be_planned() -> None:
+    en, de = Texts("en"), Texts("de")
+    skipped = {"type": "AREA_SKIPPED", "area_id": "back", "area_name": "Back"}
+    kind, attributes = interpret({**skipped, "reason": "BODY_OUT"}, "MOWING", en)
+    assert kind == "area_skipped"
+    assert attributes == {
+        "severity": "warning",
+        "message": "Area \"Back\" skipped: the mower's body would stick out past its edges",
+        "reason": "body_out",
+        "area_name": "Back",
+    }
+    assert interpret({**skipped, "reason": "NO_PLAN"}, "MOWING", de)[1]["message"] == (
+        "Fläche „Back“ übersprungen: der Planer kann sie nicht planen"
+    )
+    assert interpret({"type": "AREA_SKIPPED", "reason": "START_UNREACHABLE"}, "MOWING", en)[1] == {
+        "severity": "warning",
+        "message": "Area skipped: the mower can't get to where its plan starts",
+        "reason": "start_unreachable",
+    }
+    # skipped by hand or by the schedule is no problem
+    for reason in ("MANUAL", "SCHEDULE", None):
+        attributes = interpret({**skipped, "reason": reason}, "MOWING", en)[1]
+        assert attributes == {"severity": "info", "message": 'Area "Back" skipped', "area_name": "Back"}
+    assert interpret({"type": "AREA_SKIPPED"}, "MOWING", en)[1] == {"severity": "info", "message": "Area skipped"}
+
+
+def test_the_schedule_as_the_os_tells_it() -> None:
+    schedule = schedule_from_rpc(SCHEDULE)
+    assert schedule == {
+        "enabled": False,
+        "plans": 1,
+        "starts": [{"days": [1, 3, 5], "time": "10:00", "end": "12:00", "areas": ["front"]}],
+        "pause": None,
+        "minbattery": 60,
+        "skiprain": True,
+        "skipforecast": False,
+        "version": 7,
+        "next_start": 1795000000,
+    }
+    berlin = ZoneInfo("Europe/Berlin")
+    assert next_start(schedule, datetime(2026, 11, 23, 12, 0, tzinfo=berlin)) == datetime.fromtimestamp(1795000000, berlin)
+    assert next_start({**schedule, "next_start": None}, datetime(2026, 11, 23, 12, 0, tzinfo=berlin)) is None
+    paused = copy.deepcopy(SCHEDULE)
+    paused["schedule"]["pause"] = {"until": "2026-12-01", "areas": ["front", 5]}
+    assert schedule_from_rpc(paused)["pause"] == {"until": "2026-12-01", "areas": ["front"]}
+    for bad in (None, {}, {"schedule": []}, {"schedule": {"enabled": "1"}}):
+        assert schedule_from_rpc(bad) is None
+
+    assert schedule_changes({"enabled": "1", "minbattery": "40", "skiprain": "0"}) == {
+        "enabled": 1,
+        "min_battery": 40,
+        "skip_rain": 0,
+    }
+    assert schedule_changes({"pause": "2026-11-23 all"}) == {"pause": {"until": "2026-11-23", "areas": "all"}}
+    assert schedule_changes({"pause": None}) == {"pause": None}
+
+
+def test_the_log_and_the_counts_as_the_os_tells_them() -> None:
+    entries = [
+        {"t": 300, "what": "skip_rain", "detail": None, "more": None, "at": "10:00"},
+        {"t": 100, "what": "started", "detail": None, "more": None, "at": "10:00"},
+        {"t": 200, "what": "skip_clock", "detail": "never_synced", "more": None, "at": "10:00"},
+        {"t": 400, "what": "paused_area", "detail": "front", "more": None, "at": None},
+        "nope",
+    ]
+    assert schedule_log_from_rpc({"entries": entries}) == {"started": 100, "skipped": 300, "skip_reason": "rain"}
+    assert schedule_log_from_rpc({"entries": "nope"}) is None
+
+    stats = stats_from_rpc(STATS)
+    assert stats["total"] == {"blade": 36000, "mowed": 5000, "driven": 1200, "runs": 12}
+    assert stats["hours"] == [{"t": 7200, "blade": 1800, "mowed": 300, "driven": 50, "runs": 1}]
+    assert stats["parts"] == {
+        "blade": {"due_hours": 60, "base_blade": 7200, "done_at": 0},
+        "clean": {"due_hours": 5, "base_blade": 0, "done_at": 0},
+    }
+    assert stats_from_rpc({"total": {"blade_s": "many"}}) is None
+    assert stats_from_rpc(None) is None
+
+
+ENTITIES = (
+    "button.openmower_blades_changed",
+    "button.openmower_skip_today",
+    "switch.openmower_mow_on_schedule",
+    "number.openmower_start_from_battery_level",
+    "number.openmower_blade_change_every",
+    "sensor.openmower_next_scheduled_start",
+)
+
+
+async def os_mower(
+    hass: HomeAssistant, entry: MockConfigEntry, rpc: FakeRpc, aioclient_mock: AiohttpClientMocker | None = None
+) -> Mower:
+    """A mower on MowBite OS with what's off at first switched on, set up again once it's known as one."""
+    mower = await setup_mower(hass, entry, rpc)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    for entity_id in ENTITIES:
+        assert registry.async_get(entity_id) is not None, entity_id
+        registry.async_update_entity(entity_id, disabled_by=None)
+    if aioclient_mock is not None:
+        aioclient_mock.mock_calls.clear()
+    with patch.object(Mower, "async_rpc", rpc):
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    mower = entry.runtime_data.mower
+    mower.async_rpc = rpc  # type: ignore[method-assign]
+    mower._connected = True
+    send(mower, "robot_state/json", ROBOT_STATE)
+    await hass.async_block_till_done()
+    return mower
+
+
+def schedule_rpc() -> tuple[dict[str, Any], Any, Any]:
+    kept = copy.deepcopy(SCHEDULE)
+
+    def get(params: dict[str, Any]) -> dict[str, Any]:
+        return copy.deepcopy(kept)
+
+    def change(params: dict[str, Any]) -> dict[str, Any]:
+        if params.get("version") != kept["version"]:
+            raise RpcError("changed meanwhile", -32001)
+        kept["schedule"].update(params["schedule"])
+        kept["version"] += 1
+        return copy.deepcopy(kept)
+
+    return kept, get, change
+
+
+async def test_schedule_and_counts_over_rpc(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry, no_connection: None
+) -> None:
+    """The OS has its own schedule and counts: read and changed there, also with a MowBite address set, whose
+    container rests on such a mower."""
+    url = "http://openmower:8082"
+    aioclient_mock.get(url + "/cgi-bin/settings", json={})
+    app_status(aioclient_mock, url, {"/version.json": '{"version": "1.4.0"}'})
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="OpenMower", unique_id=entry.unique_id, data=dict(entry.data), options={CONF_APP_URL: url}
+    )
+    kept, get, change = schedule_rpc()
+    parts = copy.deepcopy(STATS)
+
+    def part_due(params: dict[str, Any]) -> dict[str, Any]:
+        next(part for part in parts["parts"] if part["key"] == params["part"])["due_h"] = params["hours"]
+        return copy.deepcopy(parts)
+
+    rpc = FakeRpc(
+        os_answers(
+            **{
+                "schedule.get": get,
+                "schedule.set": change,
+                "schedule.log": {"entries": [{"t": 300, "what": "skip_clock", "detail": None, "more": None, "at": "10:00"}]},
+                "stats.get": lambda params: copy.deepcopy(parts),
+                "stats.part_due": part_due,
+            }
+        )
+    )
+    await os_mower(hass, entry, rpc, aioclient_mock)
+
+    assert hass.states.get("switch.openmower_mow_on_schedule").state == "off"
+    assert hass.states.get("number.openmower_start_from_battery_level").state == "60"
+    assert hass.states.get("number.openmower_blade_change_every").state == "60"
+    assert hass.states.get("sensor.openmower_last_skipped_start").state == "clock"
+    assert hass.states.get("sensor.openmower_next_scheduled_start").state == dt_util.utc_from_timestamp(1795000000).isoformat()
+
+    rpc.calls.clear()
+    await hass.services.async_call("switch", "turn_on", {ATTR_ENTITY_ID: "switch.openmower_mow_on_schedule"}, blocking=True)
+    # only the key that changes, with the version it was read at
+    assert ("schedule.set", {"schedule": {"enabled": 1}, "version": 7}) in rpc.calls
+    assert hass.states.get("switch.openmower_mow_on_schedule").state == "on"
+    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.openmower_skip_today"}, blocking=True)
+    today = dt_util.now().date().isoformat()
+    assert kept["schedule"]["pause"] == {"until": today, "areas": "all"}
+    await hass.services.async_call(
+        "number", "set_value", {ATTR_ENTITY_ID: "number.openmower_blade_change_every", "value": 80}, blocking=True
+    )
+    assert ("stats.part_due", {"part": "blade", "hours": 80}) in rpc.calls
+    assert hass.states.get("number.openmower_blade_change_every").state == "80"
+
+    # nothing of it asked or saved in the app's container, also not right after a restart before the mower told
+    # what it offers
+    asked = [str(call[1]) for call in aioclient_mock.mock_calls]
+    assert asked and not any("/cgi-bin/schedule" in path or "/cgi-bin/stats" in path for path in asked)
+
+
+async def test_what_the_os_told_goes_a_while_after_its_last_answer(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None
+) -> None:
+    there = True
+
+    def get(params: dict[str, Any]) -> dict[str, Any]:
+        if not there:
+            raise RpcError("no provider", -32601)
+        return copy.deepcopy(SCHEDULE)
+
+    await os_mower(hass, entry, FakeRpc(os_answers(**{"schedule.get": get, "stats.get": STATS})))
+    status = entry.runtime_data.status
+    assert hass.states.get("switch.openmower_mow_on_schedule").state == "off"
+    there = False
+    now = app_module.time.monotonic()
+    with patch.object(app_module.time, "monotonic", return_value=now + app_module.AGING_AFTER - 1):
+        await status.async_refresh_mower()
+        assert hass.states.get("switch.openmower_mow_on_schedule").state == "off"
+    with patch.object(app_module.time, "monotonic", return_value=now + app_module.AGING_AFTER + 1):
+        await status.async_refresh_mower()
+    assert hass.states.get("switch.openmower_mow_on_schedule").state == "unavailable"
+    # the counts went on coming
+    assert hass.states.get("number.openmower_blade_change_every").state == "60"
+    there = True
+    await status.async_refresh_mower()
+    assert hass.states.get("switch.openmower_mow_on_schedule").state == "off"
+
+
+async def test_the_os_doesnt_take_a_change(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    _, get, _ = schedule_rpc()
+
+    def refuse(params: dict[str, Any]) -> dict[str, Any]:
+        raise RpcError("min_battery out of range", -32602, {"field": "min_battery", "reason": "range"})
+
+    rpc = FakeRpc(os_answers(**{"schedule.get": get, "schedule.set": refuse, "stats.get": STATS}))
+    await os_mower(hass, entry, rpc)
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            "number", "set_value", {ATTR_ENTITY_ID: "number.openmower_start_from_battery_level", "value": 40}, blocking=True
+        )
+    assert err.value.translation_key == "app_refused"
+    assert hass.states.get("number.openmower_start_from_battery_level").state == "60"

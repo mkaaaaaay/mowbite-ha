@@ -346,7 +346,10 @@
           "idle": "Idle",
           "mowing": "Mowing",
           "paused": "Paused",
-          "undocking": "Leaving the dock"
+          "undocking": "Leaving the dock",
+          "driving": "Driving",
+          "calibrating": "Calibration drive",
+          "setup": "Setup drive"
         }
       },
       "tightest_place": {
@@ -438,6 +441,9 @@
     },
     "longer_pause": {
       "message": "MowBite has a pause for some areas that runs longer than today, skipping today would end it. Change it in MowBite."
+    },
+    "api_mismatch": {
+      "message": "MowBite OS on the mower and this integration don't fit each other. Update the integration, until then it only stops the mower."
     }
   },
   "options": {
@@ -494,6 +500,10 @@
     "app_unreachable": {
       "title": "MowBite doesn't answer for {name}",
       "description": "Home Assistant can't reach the MowBite app at {url} for {name}, although the mower answers. Without it the card misses the app's look, the Wi-Fi, the schedule and more.\n\nCheck the address under Settings, Devices & services, MowBite for OpenMower, Configure. MowBite usually runs on the mower on port 8082, for example http://openmower:8082."
+    },
+    "api_mismatch": {
+      "title": "MowBite OS on {name} doesn't fit this integration",
+      "description": "MowBite OS on {name} speaks level {os} of its interface, this integration level {own}: what it reads from the mower or sends to it may mean something else there. Until both fit, the integration doesn't start the mower, lets it go on or resets its emergency stop. Pausing and sending it home still work.\n\nUpdate MowBite for OpenMower in HACS, or MowBite OS on the mower, whichever is the older one."
     }
   }
 }

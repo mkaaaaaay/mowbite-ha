@@ -25,7 +25,7 @@ from homeassistant.util import dt as dt_util
 from . import websocket
 from .app import AppSettings, AppStatus, shown_url
 from .const import CONF_APP_URL, CONF_MAP, CONF_PREFIX, CONF_SIZES, DOMAIN
-from .features import ACTION, APP, DATUM, Features
+from .features import ACTION, APP, DATUM, RPC, Features
 from .mower import KEY_ACTIONS, Mower
 from .planning import Planning
 from .snooze import ACTION_SNOOZE_HOUR, ACTION_SNOOZE_MORNING, Snooze, next_morning
@@ -152,6 +152,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> b
     app = AppSettings(hass, entry.options.get(CONF_APP_URL))
     status = AppStatus(hass, entry.options.get(CONF_APP_URL), lambda found: features.add(APP + f for f in found))
     planning = Planning(hass, entry, mower, features)
+    # on MowBite OS the schedule and the counts are the mower's own, asked once it told what it offers. what it
+    # offered before counts until then: nothing is read from or saved to the app's container in between
+    status.use_mower(mower.async_rpc, lambda method: planning.has(method) or features.has(RPC + method))
+    planning.add_hello_listener(
+        lambda: entry.async_create_background_task(hass, status.async_refresh_mower(), "mowbite status")
+    )
     entry.runtime_data = MowbiteData(
         mower,
         snooze,
