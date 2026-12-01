@@ -173,7 +173,7 @@ def test_every_os_type_is_declared() -> None:
 
 
 def test_the_bundled_file() -> None:
-    """The app's own reasons.json (openmower-lite, built by npm run reasons): joins as {"en": ...}, de left out where
+    """The app's own reasons.json (built by its npm run reasons): joins as {"en": ...}, de left out where
     it's the same as en, emergency_hide in the file, lists ending in a variant without when."""
     r = Reasons.load()
     events = json.loads(reasons_module.BUNDLED.read_text(encoding="utf-8"))["events"]
