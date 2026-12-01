@@ -37,7 +37,7 @@
           "host": "Usually the mower itself, e.g. 192.168.1.50 or openmower.local.",
           "prefix": "Only if OpenMower publishes behind a prefix, e.g. openmower/. Empty on the mower's own broker."
         },
-        "description": "The MQTT broker your OpenMower publishes to. MowBite for OpenMower talks to the mower directly, Home Assistant's own MQTT integration isn't needed."
+        "description": "The MQTT broker your mower publishes to, OpenMower or MowBite OS. The integration talks to the mower directly, Home Assistant's own MQTT integration isn't needed."
       }
     }
   },
@@ -502,11 +502,11 @@
   "issues": {
     "app_unreachable": {
       "title": "MowBite doesn't answer for {name}",
-      "description": "Home Assistant can't reach the MowBite app at {url} for {name}, although the mower answers. Without it the card misses the app's look, the Wi-Fi, the schedule and more.\n\nCheck the address under Settings, Devices & services, MowBite for OpenMower, Configure. MowBite usually runs on the mower on port 8082, for example http://openmower:8082."
+      "description": "Home Assistant can't reach the MowBite app at {url} for {name}, although the mower answers. Without it the card misses the app's look, the Wi-Fi, the schedule and more.\n\nCheck the address under Settings, Devices & services, MowBite, Configure. MowBite usually runs on the mower on port 8082, for example http://openmower:8082."
     },
     "api_mismatch": {
       "title": "MowBite OS on {name} doesn't fit this integration",
-      "description": "MowBite OS on {name} speaks level {os} of its interface, this integration level {own}: what it reads from the mower or sends to it may mean something else there. Until both fit, the integration doesn't start the mower, lets it go on or resets its emergency stop. Pausing and sending it home still work.\n\nUpdate MowBite for OpenMower in HACS, or MowBite OS on the mower, whichever is the older one."
+      "description": "MowBite OS on {name} speaks level {os} of its interface, this integration level {own}: what it reads from the mower or sends to it may mean something else there. Until both fit, the integration doesn't start the mower, lets it go on or resets its emergency stop. Pausing and sending it home still work.\n\nUpdate this integration in HACS, or MowBite OS on the mower, whichever is the older one."
     }
   }
 }

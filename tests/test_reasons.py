@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 import json
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
-
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.mowbite import reasons as reasons_module
 from custom_components.mowbite.events import EVENT_TYPES, EventReader, Texts, interpret

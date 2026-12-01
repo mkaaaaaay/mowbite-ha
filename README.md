@@ -2,11 +2,11 @@
   <img src="docs/logo.svg" alt="MowBite logo" width="96">
 </p>
 
-<h1 align="center">MowBite for OpenMower</h1>
+<h1 align="center">MowBite for Home Assistant</h1>
 
 <p align="center">
-  A Home Assistant integration for OpenMower robot mowers, with the map and the look of MowBite.<br>
-  It talks to the mower's MQTT broker directly. No cloud and no extra add-on.
+  A Home Assistant integration for robot mowers that run OpenMower or MowBite OS.<br>
+  With the map and the look of MowBite. It talks to the mower's MQTT broker directly, no cloud and no add-on.
 </p>
 
 <p align="center">
@@ -32,26 +32,28 @@
   <sub>MowBite in 83 seconds, on YouTube</sub>
 </p>
 
-MowBite for OpenMower brings an [OpenMower](https://github.com/ClemensElflein/OpenMower) robot mower into Home
-Assistant: the mower with start, pause and go home, its sensors, a GPS tracker, events for automations and push
-notifications. It reads what OpenMower publishes on the mower's own MQTT broker.
+MowBite for Home Assistant brings a robot mower that runs [OpenMower](https://github.com/ClemensElflein/OpenMower)
+or [MowBite OS](https://github.com/mkaaaaaay/mowbite-os) into Home Assistant: the mower with start, pause and go
+home, its sensors, a GPS tracker, events for automations and push notifications. It reads what the mower publishes on
+its own MQTT broker.
 
 The MowBite card shows the mower the way the dashboard of the [MowBite app](https://github.com/mkaaaaaay/mowbite)
 does: the status, the buttons and the live map. The app is not needed. With its address set, the card takes your
 colours, icons and garden pictures from it, and more entities come (schedule, statistics, maintenance).
 
 > [!NOTE]
-> The integration only shows what your mower has. Entities that need a newer OpenMower, the MowBite app or the
-> MowBite Planner come once the mower first provides the data. See [Which OpenMower](#which-openmower).
+> The integration only shows what your mower has. Entities that need a newer OpenMower, MowBite OS, the MowBite app
+> or the MowBite Planner come once the mower first provides the data. See [Which mower](#which-mower).
 
-MowBite for OpenMower is a community project and not affiliated with OpenMower or Home Assistant. Questions, test
+MowBite for Home Assistant is a community project and not affiliated with OpenMower, Airseekers, YardForce or Home
+Assistant. Questions, test
 reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
 
 ## Contents
 
 - [What it does](#what-it-does)
 - [Get started](#get-started)
-- [Which OpenMower](#which-openmower)
+- [Which mower](#which-mower)
 - [Entities](#entities)
 - [The card](#the-card)
 - [Notifications](#notifications)
@@ -82,20 +84,20 @@ reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
 
 You need Home Assistant 2026.9 or newer and the MQTT broker on your mower reachable from Home Assistant (port 1883).
 
-1. **Install.** MowBite for OpenMower is in the default list of HACS. Search for it in HACS, download it and restart
+1. **Install.** The integration is in the default list of HACS. Search for MowBite in HACS, download it and restart
    Home Assistant, or open it in your HACS directly:
 
    [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mkaaaaaay&repository=mowbite-ha&category=integration)
 
    By hand: copy `custom_components/mowbite` into the `custom_components` folder of your Home Assistant
    configuration and restart.
-2. **Add the mower.** Settings, Devices & services, Add integration, MowBite for OpenMower. It checks that a mower
+2. **Add the mower.** Settings, Devices & services, Add integration, MowBite. It checks that a mower
    answers before it saves. Several mowers work too, each is its own entry.
    - **Broker host**: usually the mower itself, `openmower` or its IP address. **Port** 1883.
-   - **Topic prefix**: empty on the mower's own broker. Only if your OpenMower publishes behind a prefix, for example
+   - **Topic prefix**: empty on the mower's own broker. Only if your mower publishes behind a prefix, for example
      `openmower/` when it's bridged to another broker.
    - **Username and password**: only if your broker has a login.
-3. **Add the card.** Edit a dashboard, add a card and search for MowBite for OpenMower. See [The card](#the-card).
+3. **Add the card.** Edit a dashboard, add a card and search for MowBite. See [The card](#the-card).
 4. **Get told.** Make an automation from the blueprint that comes with the integration. See
    [Notifications](#notifications).
 
@@ -107,7 +109,9 @@ More settings are under **Configure** on the integration:
 | **Show the map** | When the cards show the map: as set in the MowBite app (always without a MowBite address), only while the mower drives, always or never. A card can still have its own setting. |
 | **Mower sizes** | For the mower's outline and the strip its blade cuts on the map. Pick your mower, or Own sizes for a form like the one in the MowBite app (in cm, from the middle between the rear drive wheels). Sizes set in the MowBite app come first, then the ones the MowBite Planner has, then these. |
 
-## Which OpenMower
+## Which mower
+
+A mower that runs OpenMower:
 
 | OpenMower | What comes with it |
 | --- | --- |
@@ -116,6 +120,20 @@ More settings are under **Configure** on the integration:
 | **1.3.0** | The mower moving on the map and its track, the events, the runs of the day and the track of a job that was already running when Home Assistant started. |
 | **1.4.0** | The event for a mow motor that didn't start. |
 | **Current edge** (not in a release yet) | Dropping an interrupted job, how far through the area and the lanes left without the MowBite Planner, and the reason for an emergency stop without the MowBite address. |
+
+A mower that runs [MowBite OS](https://github.com/mkaaaaaay/mowbite-os), new in 0.7.0:
+
+| | |
+| --- | --- |
+| **The same entities** | MowBite OS speaks OpenMower's MQTT and rpc interface, so the mower, its sensors, the map, the track and the events are there as with OpenMower. |
+| **Schedule and maintenance** | They are the mower's own there. The integration reads and changes them over the mower's rpc, the MowBite address is not needed for them. |
+| **Why it stopped** | An emergency stop names its reasons (stop button, lifted, bumper and more). Events tell why mowing did not start, why it paused and that the position jumped, in the words the MowBite app uses. |
+| **Driving while idle** | A drive to a place, a calibration or a setup step is neither docked nor idle. The mower's state is unknown then, the state sensor and the card say what it drives for. |
+| **Skipped areas** | An area the planner can't plan is told as skipped, with why. |
+| **Interface level** | If MowBite OS speaks another level of its interface than this integration, the mower is only paused or sent home from here until both fit. A repair says which one to update. |
+
+> [!WARNING]
+> MowBite OS is a beta, and its support here is new and has seen few mowers so far. Read [Safety](https://github.com/mkaaaaaay/mowbite-os#safety) of MowBite OS.
 
 ## Entities
 
@@ -183,7 +201,8 @@ off for the winter. None of them shows that your mower can't do.
 
 All areas done, heading home (with the reason: battery, rain, mow motor too hot or sent home), docked, left the dock,
 docking retry, docking or undocking failed, navigation error, mow motor didn't start, GPS lost while mowing,
-emergency stop and cleared, fully charged, job dropped, mower started, shut down.
+emergency stop and cleared, fully charged, job dropped, mower started, shut down. On MowBite OS also: mowing not
+started, paused and position jumped, each with its reason.
 
 An emergency stop is told once it has lasted 10 seconds, like MowBite's own notifications do it, also one that is on
 when Home Assistant starts. A navigation error is told only when the mower doesn't head home right after it
@@ -193,7 +212,7 @@ when Home Assistant starts. A navigation error is told only when the mower doesn
 
 ## The card
 
-Edit a dashboard, add a card and search for MowBite for OpenMower. Its editor (German or English, like Home
+Edit a dashboard, add a card and search for MowBite. Its editor (German or English, like Home
 Assistant) lists the mower's values to tick for the status, the ones from the MowBite app marked so, and takes any
 other entity too:
 
@@ -273,8 +292,8 @@ as time-sensitive on iOS and with high priority on Android.
 
 ![From the mower over the integration to Home Assistant](docs/how-it-works.svg)
 
-What it reads is what OpenMower publishes on MQTT: `robot_state`, `actions`, `sensors`, `events`, `position` and
-`map`. Over the mower's rpc it asks for the plans and the event history when something changes (an area starts, the
+What it reads is what OpenMower and MowBite OS publish on MQTT: `robot_state`, `actions`, `sensors`, `events`,
+`position` and `map`. Over the mower's rpc it asks for the plans and the event history when something changes (an area starts, the
 mower docks, the map changes), never polled. The track of a job that was already running when Home Assistant started
 comes from the mower's position history (OpenMower 1.3 and newer).
 
@@ -326,7 +345,7 @@ node scripts/build-art.mjs <path to MowBite>
 Copyright 2026 mkay
 
 [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html), see [LICENSE](LICENSE). You may use, change and pass on MowBite
-for OpenMower under the terms of that license. It comes without any warranty.
+for Home Assistant under the terms of that license. It comes without any warranty.
 
 - `mowbite-art.js` and `mowbite-app.js` in `custom_components/mowbite/frontend` are built from the sources of the
   [MowBite app](https://github.com/mkaaaaaay/mowbite).

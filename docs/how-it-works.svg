@@ -12,7 +12,7 @@
 
   <g>
     <rect x="20" y="20" width="280" height="112" rx="12" fill="#181a20" stroke="#2a2d35" stroke-width="1.5"/>
-    <text x="36" y="52" font-size="18" font-weight="600" fill="#f1f1f1">OpenMower</text>
+    <text x="36" y="52" font-size="18" font-weight="600" fill="#f1f1f1">OpenMower or MowBite OS</text>
     <g font-size="13" fill="#9a9ba0">
       <text x="36" y="76">MQTT and rpc on the mower: state,</text>
       <text x="36" y="95">sensors, map, events, plans</text>
@@ -32,7 +32,7 @@
 
   <g>
     <rect x="334" y="20" width="292" height="240" rx="12" fill="#181a20" stroke="#2a2d35" stroke-width="1.5"/>
-    <text x="350" y="52" font-size="18" font-weight="600" fill="#f1f1f1">MowBite for OpenMower</text>
+    <text x="350" y="52" font-size="18" font-weight="600" fill="#f1f1f1">The integration</text>
     <g font-size="13" fill="#9a9ba0">
       <text x="350" y="76">Connects to the mower's broker</text>
       <text x="350" y="95">directly. Plans and history are</text>

@@ -3700,8 +3700,8 @@ function defineCard() {
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: 'mowbite-card',
-    name: 'MowBite for OpenMower',
-    description: 'Your OpenMower the way the MowBite app shows it',
+    name: 'MowBite',
+    description: 'Your mower the way the MowBite app shows it',
     preview: true,
     documentationURL: 'https://github.com/mkaaaaaay/mowbite-ha',
   });

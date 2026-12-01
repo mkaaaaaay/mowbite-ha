@@ -20,24 +20,24 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from collections.abc import Awaitable, Callable
 import contextlib
-from dataclasses import asdict, dataclass
-from datetime import datetime
 import inspect
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import sys
 import time
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from custom_components.mowbite import events as events_module, reasons as reasons_module
-from custom_components.mowbite.events import Texts, interpret
+from custom_components.mowbite import events as events_module
+from custom_components.mowbite import reasons as reasons_module
 from custom_components.mowbite.app import (
     ANSWER_MAX,
     ART_PATH,
@@ -58,6 +58,7 @@ from custom_components.mowbite.app import (
     parse_stats,
     parse_system,
 )
+from custom_components.mowbite.events import Texts, interpret
 from custom_components.mowbite.mower import (
     ACTION_CONTINUE,
     ACTION_HOME,

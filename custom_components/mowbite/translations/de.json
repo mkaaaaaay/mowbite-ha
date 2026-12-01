@@ -37,7 +37,7 @@
           "host": "Meist der Mäher selbst, z. B. 192.168.1.50 oder openmower.local.",
           "prefix": "Nur wenn OpenMower unter einem Präfix sendet, z. B. openmower/. Auf dem Broker des Mähers leer lassen."
         },
-        "description": "Der MQTT-Broker, an den dein OpenMower sendet. MowBite for OpenMower spricht direkt mit dem Mäher, die MQTT-Integration von Home Assistant brauchst du dafür nicht."
+        "description": "Der MQTT-Broker, an den dein Mäher sendet, OpenMower oder MowBite OS. Die Integration spricht direkt mit dem Mäher, die MQTT-Integration von Home Assistant brauchst du dafür nicht."
       }
     }
   },
@@ -502,11 +502,11 @@
   "issues": {
     "app_unreachable": {
       "title": "MowBite antwortet nicht ({name})",
-      "description": "Home Assistant erreicht die MowBite-App unter {url} für {name} nicht, obwohl der Mäher antwortet. Ohne sie fehlen der Karte das Aussehen aus der App, das WLAN, der Zeitplan und mehr.\n\nPrüfe die Adresse unter Einstellungen, Geräte & Dienste, MowBite for OpenMower, Konfigurieren. MowBite läuft meist auf dem Mäher auf Port 8082, zum Beispiel http://openmower:8082."
+      "description": "Home Assistant erreicht die MowBite-App unter {url} für {name} nicht, obwohl der Mäher antwortet. Ohne sie fehlen der Karte das Aussehen aus der App, das WLAN, der Zeitplan und mehr.\n\nPrüfe die Adresse unter Einstellungen, Geräte & Dienste, MowBite, Konfigurieren. MowBite läuft meist auf dem Mäher auf Port 8082, zum Beispiel http://openmower:8082."
     },
     "api_mismatch": {
       "title": "MowBite OS auf {name} passt nicht zu dieser Integration",
-      "description": "MowBite OS auf {name} spricht Stufe {os} seiner Schnittstelle, diese Integration Stufe {own}: Was sie vom Mäher liest oder ihm sendet, kann dort etwas anderes bedeuten. Bis beides passt, startet die Integration den Mäher nicht, lässt ihn nicht weiterfahren und setzt seinen Notaus nicht zurück. Pausieren und Heimschicken gehen weiter.\n\nAktualisiere MowBite for OpenMower in HACS oder MowBite OS auf dem Mäher, je nachdem, was älter ist."
+      "description": "MowBite OS auf {name} spricht Stufe {os} seiner Schnittstelle, diese Integration Stufe {own}: Was sie vom Mäher liest oder ihm sendet, kann dort etwas anderes bedeuten. Bis beides passt, startet die Integration den Mäher nicht, lässt ihn nicht weiterfahren und setzt seinen Notaus nicht zurück. Pausieren und Heimschicken gehen weiter.\n\nAktualisiere diese Integration in HACS oder MowBite OS auf dem Mäher, je nachdem, was älter ist."
     }
   }
 }

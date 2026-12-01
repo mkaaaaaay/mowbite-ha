@@ -1,5 +1,5 @@
 {
-  "name": "MowBite for OpenMower",
+  "name": "MowBite for Home Assistant",
   "homeassistant": "2026.9.0",
   "zip_release": true,
   "filename": "mowbite.zip"
