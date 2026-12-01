@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from custom_components.mowbite import events as events_module, reasons as reasons_module
 from custom_components.mowbite.events import Texts, interpret
 from custom_components.mowbite.app import (
-    ART_MAX,
+    ANSWER_MAX,
     ART_PATH,
     BATTERY_LEVEL_FROM,
     BATTERY_LEVEL_PATH,
@@ -764,7 +764,7 @@ async def check_app(get: Get) -> list[Result]:
     else:
         status, text = await get(ART_PATH)
         if answered(ART_PATH, status):
-            add(ART_PATH, OK if 0 < len(text) <= ART_MAX else DIFFERENT, f"{len(text)} bytes")
+            add(ART_PATH, OK if 0 < len(text) <= ANSWER_MAX else DIFFERENT, f"{len(text)} bytes")
     return out
 
 

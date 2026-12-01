@@ -1,5 +1,7 @@
 {
  "schema": 1,
+ "owner": "mowbite-app",
+ "source": "src/lib/reasonTexts.ts",
  "langs": [
   "en",
   "de"
@@ -8,6 +10,16 @@
   "STATE": {
    "severity": "info",
    "variants": [
+    {
+     "when": {
+      "state": "PAUSED",
+      "reason": "MANUAL",
+      "client": "button"
+     },
+     "en": "Paused at the mower",
+     "with_reason": false,
+     "de": "Am Mäher pausiert"
+    },
     {
      "when": {
       "state": "PAUSED",
@@ -20,6 +32,14 @@
     {
      "when": {
       "state": "PAUSED",
+      "reason": "SCHEDULE"
+     },
+     "en": "Paused",
+     "de": "Pausiert"
+    },
+    {
+     "when": {
+      "state": "PAUSED",
       "reason": {
        "present": true
       }
@@ -27,6 +47,24 @@
      "en": "Paused",
      "severity": "warning",
      "de": "Pausiert"
+    },
+    {
+     "when": {
+      "state": "IDLE",
+      "sub_state": "SETUP"
+     },
+     "en": "Setup step running",
+     "with_reason": false,
+     "de": "Einrichtungsschritt läuft"
+    },
+    {
+     "when": {
+      "state": "SETUP",
+      "sub_state": "PLATFORM"
+     },
+     "en": "Waiting for the choice of the mower",
+     "with_reason": false,
+     "de": "Wartet auf die Wahl des Mähers"
     },
     {
      "when": {
@@ -152,6 +190,45 @@
    "severity": "info",
    "variants": [
     {
+     "when": {
+      "reason": "SCHEDULE"
+     },
+     "en": "Area skipped",
+     "de": "Fläche übersprungen"
+    },
+    {
+     "when": {
+      "reason": "BODY_OUT"
+     },
+     "en": "Area skipped",
+     "severity": "warning",
+     "de": "Fläche übersprungen"
+    },
+    {
+     "when": {
+      "reason": "NO_PLAN"
+     },
+     "en": "Area skipped",
+     "severity": "warning",
+     "de": "Fläche übersprungen"
+    },
+    {
+     "when": {
+      "reason": "START_UNREACHABLE"
+     },
+     "en": "Area skipped",
+     "severity": "warning",
+     "de": "Fläche übersprungen"
+    },
+    {
+     "when": {
+      "reason": "OBSTACLES_COVER_REST"
+     },
+     "en": "Rest of the area left out",
+     "severity": "warning",
+     "de": "Rest der Fläche ausgelassen"
+    },
+    {
      "en": "Area skipped",
      "with_reason": false,
      "de": "Fläche übersprungen"
@@ -184,8 +261,112 @@
    "reader_logic": true,
    "variants": [
     {
+     "when": {
+      "reason": "MANUAL",
+      "client": "button"
+     },
+     "en": "Sent home at the mower",
+     "with_reason": false,
+     "de": "Am Mäher heimgeschickt"
+    },
+    {
+     "when": {
+      "reason": "MANUAL"
+     },
+     "en": "Sent home",
+     "with_reason": false,
+     "de": "Heimgeschickt"
+    },
+    {
+     "when": {
+      "reason": "BATTERY_LOW"
+     },
+     "en": "Heading home to charge",
+     "de": "Heimfahrt zum Laden"
+    },
+    {
+     "when": {
+      "reason": "BATTERY_CRITICAL"
+     },
+     "en": "Heading home to charge",
+     "severity": "warning",
+     "de": "Heimfahrt zum Laden"
+    },
+    {
+     "when": {
+      "reason": "BATTERY_HOT"
+     },
+     "en": "Heading home",
+     "severity": "warning",
+     "de": "Fährt nach Hause"
+    },
+    {
+     "when": {
+      "reason": "MOTOR_HOT"
+     },
+     "en": "Heading home",
+     "severity": "warning",
+     "de": "Fährt nach Hause"
+    },
+    {
+     "when": {
+      "reason": "PLANNER_TIMEOUT"
+     },
+     "en": "Heading home",
+     "severity": "warning",
+     "de": "Fährt nach Hause"
+    },
+    {
+     "when": {
+      "reason": "PLANNER_MISSING"
+     },
+     "en": "Heading home",
+     "severity": "warning",
+     "de": "Fährt nach Hause"
+    },
+    {
+     "when": {
+      "reason": "TEST"
+     },
+     "en": "Docking test by camera",
+     "with_reason": false,
+     "de": "Andock-Test nach Kamera"
+    },
+    {
      "en": "Heading home",
      "de": "Fährt nach Hause"
+    }
+   ]
+  },
+  "DOCKING_DIRECT": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "cause": "PLANNER_TIMEOUT"
+     },
+     "en": "Heading straight home, no answer from the planner",
+     "de": "Fährt auf geradem Weg nach Hause, keine Antwort vom Planer"
+    },
+    {
+     "when": {
+      "cause": "PLANNER_MISSING"
+     },
+     "en": "Heading straight home, the planner is not running",
+     "de": "Fährt auf geradem Weg nach Hause, der Planer läuft nicht"
+    },
+    {
+     "en": "Heading straight home",
+     "de": "Fährt auf geradem Weg nach Hause"
+    }
+   ]
+  },
+  "DOCKING_WITHOUT_MARKER": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Docking without the dock camera",
+     "de": "Andocken ohne Dock-Kamera"
     }
    ]
   },
@@ -217,14 +398,63 @@
    },
    "variants": [
     {
+     "when": {
+      "attempts": {
+       "present": true
+      }
+     },
      "en": "Docking failed after {attempts} tries",
      "de": "Andocken nach {attempts} Versuchen fehlgeschlagen"
+    },
+    {
+     "en": "Docking failed",
+     "de": "Andocken fehlgeschlagen"
+    }
+   ]
+  },
+  "DOCKING_TEST_RUN": {
+   "severity": "error",
+   "variants": [
+    {
+     "when": {
+      "ok": true
+     },
+     "en": "Run {run} of {of}: docked",
+     "severity": "info",
+     "with_reason": false,
+     "de": "Durchgang {run} von {of}: angedockt"
+    },
+    {
+     "when": {
+      "reason": "STOPPED"
+     },
+     "en": "Run {run} of {of}",
+     "severity": "info",
+     "de": "Durchgang {run} von {of}"
+    },
+    {
+     "en": "Run {run} of {of}",
+     "de": "Durchgang {run} von {of}"
     }
    ]
   },
   "DOCKED": {
    "severity": "info",
    "variants": [
+    {
+     "when": {
+      "guide": "marker"
+     },
+     "en": "Docked by the dock camera",
+     "de": "Angedockt nach der Dock-Kamera"
+    },
+    {
+     "when": {
+      "guide": "position"
+     },
+     "en": "Docked by position",
+     "de": "Angedockt nach der Position"
+    },
     {
      "en": "Docked",
      "de": "Angedockt"
@@ -254,6 +484,16 @@
    "variants": [
     {
      "when": {
+      "emergency": false,
+      "source": "button"
+     },
+     "en": "Emergency cleared at the mower",
+     "severity": "info",
+     "with_reason": false,
+     "de": "Notaus am Mäher aufgehoben"
+    },
+    {
+     "when": {
       "emergency": false
      },
      "en": "Emergency cleared",
@@ -278,7 +518,7 @@
      },
      "en": "Path stopped, sent home",
      "severity": "info",
-     "de": "Bahn abgebrochen, nach Hause geschickt"
+     "de": "Fahrt abgebrochen, nach Hause geschickt"
     },
     {
      "en": "Navigation error",
@@ -317,8 +557,8 @@
    "severity": "info",
    "variants": [
     {
-     "en": "OpenMower started",
-     "de": "OpenMower gestartet"
+     "en": "Mower software started",
+     "de": "Software des Mähers gestartet"
     }
    ]
   },
@@ -326,8 +566,8 @@
    "severity": "info",
    "variants": [
     {
-     "en": "OpenMower stopped",
-     "de": "OpenMower beendet"
+     "en": "Mower software stopped",
+     "de": "Software des Mähers beendet"
     }
    ]
   },
@@ -340,12 +580,530 @@
     }
    ]
   },
+  "SCHEDULE_START": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "seconds": {
+       "present": true
+      }
+     },
+     "en": "Scheduled start in {seconds} s",
+     "de": "Geplanter Start in {seconds} s"
+    },
+    {
+     "en": "Scheduled start",
+     "de": "Geplanter Start"
+    }
+   ]
+  },
+  "SCHEDULE_START_CANCELED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "source": "emergency"
+     },
+     "en": "Scheduled start canceled, emergency stop",
+     "de": "Geplanter Start abgebrochen, Notaus"
+    },
+    {
+     "when": {
+      "source": "rpc"
+     },
+     "en": "Scheduled start canceled by hand",
+     "de": "Geplanter Start von Hand abgebrochen"
+    },
+    {
+     "when": {
+      "source": "undocked"
+     },
+     "en": "Scheduled start canceled, the mower left the dock",
+     "de": "Geplanter Start abgebrochen, der Mäher hat das Dock verlassen"
+    },
+    {
+     "when": {
+      "source": "hold"
+     },
+     "en": "Scheduled start canceled, an update is starting",
+     "de": "Geplanter Start abgebrochen, ein Update beginnt"
+    },
+    {
+     "en": "Scheduled start canceled",
+     "de": "Geplanter Start abgebrochen"
+    }
+   ]
+  },
   "DRIVE_REFUSED": {
    "severity": "warning",
    "variants": [
     {
      "en": "Drive not started",
      "de": "Fahrt nicht gestartet"
+    }
+   ]
+  },
+  "COMMAND_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Not done",
+     "de": "Nicht ausgeführt"
+    }
+   ]
+  },
+  "REQUEST_REFUSED": {
+   "severity": "error",
+   "variants": [
+    {
+     "en": "Request refused",
+     "de": "Anfrage abgelehnt"
+    }
+   ]
+  },
+  "CALIBRATION_REFUSED": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Calibration not started",
+     "de": "Kalibrierung nicht gestartet"
+    }
+   ]
+  },
+  "CALIBRATION": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "phase": "start"
+     },
+     "en": "Calibration drive started",
+     "with_reason": false,
+     "de": "Kalibrierfahrt gestartet"
+    },
+    {
+     "when": {
+      "phase": "align"
+     },
+     "en": "Calibration: lining up",
+     "with_reason": false,
+     "de": "Kalibrierung: richtet sich aus"
+    },
+    {
+     "when": {
+      "phase": "stand"
+     },
+     "en": "Calibration: standing still",
+     "with_reason": false,
+     "de": "Kalibrierung: steht still"
+    },
+    {
+     "when": {
+      "phase": "line"
+     },
+     "en": "Calibration: driving straight",
+     "with_reason": false,
+     "de": "Kalibrierung: fährt geradeaus"
+    },
+    {
+     "when": {
+      "phase": "spin_left"
+     },
+     "en": "Calibration: turning left",
+     "with_reason": false,
+     "de": "Kalibrierung: dreht nach links"
+    },
+    {
+     "when": {
+      "phase": "spin_right"
+     },
+     "en": "Calibration: turning right",
+     "with_reason": false,
+     "de": "Kalibrierung: dreht nach rechts"
+    },
+    {
+     "when": {
+      "phase": "evaluate"
+     },
+     "en": "Calibration: evaluating",
+     "with_reason": false,
+     "de": "Kalibrierung: wertet aus"
+    },
+    {
+     "when": {
+      "phase": "end"
+     },
+     "en": "Calibration drive ended",
+     "with_reason": false,
+     "de": "Kalibrierfahrt beendet"
+    },
+    {
+     "en": "Calibration drive",
+     "with_reason": false,
+     "de": "Kalibrierfahrt"
+    }
+   ]
+  },
+  "CALIBRATED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "status": "done"
+     },
+     "en": "Calibration done",
+     "de": "Kalibrierung fertig"
+    },
+    {
+     "when": {
+      "status": "not_evaluated"
+     },
+     "en": "Calibration drive done, not evaluated",
+     "severity": "warning",
+     "de": "Kalibrierfahrt fertig, nicht ausgewertet"
+    },
+    {
+     "en": "Calibration drive done, the evaluation failed",
+     "severity": "warning",
+     "de": "Kalibrierfahrt fertig, die Auswertung ist fehlgeschlagen"
+    }
+   ]
+  },
+  "CALIBRATION_FAILED": {
+   "severity": "error",
+   "variants": [
+    {
+     "when": {
+      "reason": "STOPPED"
+     },
+     "en": "Calibration stopped",
+     "severity": "info",
+     "with_reason": false,
+     "de": "Kalibrierung angehalten"
+    },
+    {
+     "en": "Calibration failed",
+     "de": "Kalibrierung fehlgeschlagen"
+    }
+   ]
+  },
+  "CORRECTIONS": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "reason": "RESTORED"
+     },
+     "en": "RTK corrections",
+     "severity": "info",
+     "de": "RTK-Korrekturdaten"
+    },
+    {
+     "when": {
+      "reason": "REJECTED"
+     },
+     "en": "RTK corrections",
+     "severity": "error",
+     "de": "RTK-Korrekturdaten"
+    },
+    {
+     "en": "RTK corrections",
+     "de": "RTK-Korrekturdaten"
+    }
+   ]
+  },
+  "EMERGENCY_RESET_REFUSED": {
+   "severity": "error",
+   "variants": [
+    {
+     "when": {
+      "reason": "STILL_TILTED"
+     },
+     "en": "Emergency stop not reset",
+     "severity": "warning",
+     "de": "Notaus nicht zurückgesetzt"
+    },
+    {
+     "when": {
+      "reason": "STILL_ACTIVE"
+     },
+     "en": "Emergency stop not reset",
+     "severity": "warning",
+     "de": "Notaus nicht zurückgesetzt"
+    },
+    {
+     "when": {
+      "reason": "LATCH_CHANGED"
+     },
+     "en": "Emergency stop not reset",
+     "severity": "warning",
+     "de": "Notaus nicht zurückgesetzt"
+    },
+    {
+     "en": "Emergency stop not reset",
+     "de": "Notaus nicht zurückgesetzt"
+    }
+   ]
+  },
+  "UNEXPECTED_RESTART": {
+   "severity": "error",
+   "variants": [
+    {
+     "when": {
+      "hold": false
+     },
+     "en": "Restarted unexpectedly",
+     "severity": "warning",
+     "de": "Unerwartet neu gestartet"
+    },
+    {
+     "en": "Held after an unexpected restart",
+     "de": "Gesperrt nach unerwartetem Neustart"
+    }
+   ]
+  },
+  "INCIDENT": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "safety": true
+     },
+     "en": "Safety incident kept",
+     "de": "Sicherheitsvorfall festgehalten"
+    },
+    {
+     "en": "Incident kept",
+     "de": "Vorfall festgehalten"
+    }
+   ]
+  },
+  "STORAGE": {
+   "severity": "error",
+   "variants": [
+    {
+     "en": "Storage problem",
+     "de": "Speicherproblem"
+    }
+   ]
+  },
+  "DATA_ROLLBACK": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "what": "confirmed"
+     },
+     "en": "Map confirmed after the restore",
+     "with_reason": false,
+     "de": "Karte nach dem Zurücksetzen bestätigt"
+    },
+    {
+     "when": {
+      "confirm": true
+     },
+     "en": "Older backup restored, the map waits to be confirmed",
+     "severity": "warning",
+     "with_reason": false,
+     "de": "Ältere Sicherung zurückgeholt, die Karte wartet auf Bestätigung"
+    },
+    {
+     "en": "Older backup restored",
+     "with_reason": false,
+     "de": "Ältere Sicherung zurückgeholt"
+    }
+   ]
+  },
+  "HOST_OS": {
+   "severity": "error",
+   "variants": [
+    {
+     "en": "MowBite OS doesn't start",
+     "de": "MowBite OS startet nicht"
+    }
+   ]
+  },
+  "UPDATE": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Update on the mower",
+     "de": "Update auf dem Mäher"
+    }
+   ]
+  },
+  "UPDATE_REFUSED": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Update request refused",
+     "de": "Update-Anfrage abgelehnt"
+    }
+   ]
+  },
+  "SOUND_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "EMERGENCY"
+     },
+     "en": "Sound not played",
+     "de": "Ton nicht abgespielt"
+    },
+    {
+     "when": {
+      "reason": "NO_FILE"
+     },
+     "en": "Sound not played",
+     "de": "Ton nicht abgespielt"
+    },
+    {
+     "when": {
+      "reason": "BUSY"
+     },
+     "en": "Sound not changed",
+     "de": "Ton nicht geändert"
+    },
+    {
+     "en": "Sound not uploaded",
+     "de": "Ton nicht hochgeladen"
+    }
+   ]
+  },
+  "CAMERA_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "No camera picture",
+     "de": "Kein Kamerabild"
+    }
+   ]
+  },
+  "CAMERA_CHANGED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "available": true
+     },
+     "en": "Camera picture available",
+     "with_reason": false,
+     "de": "Kamerabild verfügbar"
+    },
+    {
+     "en": "No camera picture",
+     "de": "Kein Kamerabild"
+    }
+   ]
+  },
+  "CAMERA_UNLOCK_REFUSED": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Camera not unlocked",
+     "de": "Kamera nicht entsperrt"
+    }
+   ]
+  },
+  "OBSTACLE_SEEN": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "kind": "PERSON"
+     },
+     "en": "Person seen",
+     "with_reason": false,
+     "de": "Person gesehen"
+    },
+    {
+     "when": {
+      "kind": "ANIMAL"
+     },
+     "en": "Animal seen",
+     "with_reason": false,
+     "de": "Tier gesehen"
+    },
+    {
+     "when": {
+      "kind": "OBJECT"
+     },
+     "en": "Obstacle seen",
+     "with_reason": false,
+     "de": "Hindernis gesehen"
+    },
+    {
+     "en": "Something seen",
+     "with_reason": false,
+     "de": "Etwas gesehen"
+    }
+   ]
+  },
+  "OBSTACLE_AVOIDED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "area_name": {
+       "present": true
+      }
+     },
+     "en": "Drove around an obstacle in \"{area_name}\"",
+     "with_reason": false,
+     "de": "Hindernis in „{area_name}“ umfahren"
+    },
+    {
+     "en": "Drove around an obstacle",
+     "with_reason": false,
+     "de": "Hindernis umfahren"
+    }
+   ]
+  },
+  "OBSTACLES_CLEARED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "obstacle_id": {
+       "present": false
+      }
+     },
+     "en": "All seen obstacles deleted",
+     "with_reason": false,
+     "de": "Alle gesehenen Hindernisse gelöscht"
+    },
+    {
+     "en": "A seen obstacle deleted",
+     "with_reason": false,
+     "de": "Ein gesehenes Hindernis gelöscht"
+    }
+   ]
+  },
+  "OBSTACLE_SIGHT": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "ok": true
+     },
+     "en": "Obstacle detection sees again",
+     "with_reason": false,
+     "de": "Hinderniserkennung sieht wieder"
+    },
+    {
+     "en": "Obstacle detection can't see",
+     "de": "Hinderniserkennung sieht nichts"
+    }
+   ]
+  },
+  "METHODS_CHANGED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "The mower's functions changed",
+     "de": "Funktionen des Mähers geändert"
     }
    ]
   },
@@ -437,14 +1195,32 @@
        "present": true
       }
      },
-     "en": "Battery low ({battery_voltage:1} V)",
+     "en": "Battery low ({battery_voltage:1} V), it can't go home and stays where it is",
      "with_reason": false,
-     "de": "Akku niedrig ({battery_voltage:1} V)"
+     "de": "Akku niedrig ({battery_voltage:1} V), er kann nicht heim und bleibt stehen"
     },
     {
-     "en": "Battery low",
+     "en": "Battery low, it can't go home and stays where it is",
      "with_reason": false,
-     "de": "Akku niedrig"
+     "de": "Akku niedrig, er kann nicht heim und bleibt stehen"
+    }
+   ]
+  },
+  "CHARGING_LOST": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "battery_percentage": {
+       "present": true
+      }
+     },
+     "en": "Not charging ({battery_percentage} %)",
+     "de": "Lädt nicht ({battery_percentage} %)"
+    },
+    {
+     "en": "Not charging",
+     "de": "Lädt nicht"
     }
    ]
   },
@@ -500,7 +1276,7 @@
       "action": "record_dock"
      },
      "en": "Docking station not recorded",
-     "de": "Ladestation nicht aufgenommen"
+     "de": "Dock nicht aufgenommen"
     },
     {
      "when": {
@@ -508,6 +1284,13 @@
      },
      "en": "Point not set",
      "de": "Punkt nicht gesetzt"
+    },
+    {
+     "when": {
+      "action": "undo_points"
+     },
+     "en": "Nothing taken back",
+     "de": "Nichts zurückgenommen"
     },
     {
      "when": {
@@ -544,7 +1327,217 @@
    "variants": [
     {
      "en": "Docking station recorded",
-     "de": "Ladestation aufgenommen"
+     "de": "Dock aufgenommen"
+    }
+   ]
+  },
+  "GEOMETRY_CHANGED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "BELOW_DEFAULT"
+     },
+     "en": "Sizes changed",
+     "severity": "warning",
+     "de": "Maße geändert"
+    },
+    {
+     "when": {
+      "reason": "SHAPE_OUTSIDE"
+     },
+     "en": "Sizes changed",
+     "severity": "warning",
+     "de": "Maße geändert"
+    },
+    {
+     "en": "Sizes changed",
+     "de": "Maße geändert"
+    }
+   ]
+  },
+  "SETUP_STEP": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "state": "ok"
+     },
+     "en": "Setup step passed",
+     "severity": "info",
+     "with_reason": false,
+     "de": "Einrichtungsschritt bestanden"
+    },
+    {
+     "when": {
+      "state": "skipped"
+     },
+     "en": "Setup step skipped",
+     "severity": "info",
+     "de": "Einrichtungsschritt übersprungen"
+    },
+    {
+     "en": "Setup step failed",
+     "de": "Einrichtungsschritt nicht bestanden"
+    }
+   ]
+  },
+  "SETUP": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "what": "complete"
+     },
+     "en": "Setup complete",
+     "with_reason": false,
+     "de": "Einrichtung abgeschlossen"
+    },
+    {
+     "when": {
+      "what": "reset"
+     },
+     "en": "Setup started anew",
+     "with_reason": false,
+     "de": "Einrichtung neu begonnen"
+    },
+    {
+     "when": {
+      "what": "safety_closed"
+     },
+     "en": "Safety step failed, the mower drives only while you watch",
+     "severity": "warning",
+     "with_reason": false,
+     "de": "Sicherheitsschritt durchgefallen, der Mäher fährt nur unter Aufsicht"
+    },
+    {
+     "when": {
+      "what": "safety_opened"
+     },
+     "en": "Safety measured, the mower drives by itself again",
+     "with_reason": false,
+     "de": "Sicherheit gemessen, der Mäher fährt wieder selbstständig"
+    },
+    {
+     "when": {
+      "what": "platform"
+     },
+     "en": "Mower chosen: {platform}",
+     "with_reason": false,
+     "de": "Mäher gewählt: {platform}"
+    },
+    {
+     "when": {
+      "what": "blade_allowed"
+     },
+     "en": "Blade allowed by the setup, MowBite OS restarts",
+     "with_reason": false,
+     "de": "Messer in der Einrichtung zugelassen, MowBite OS startet neu"
+    },
+    {
+     "when": {
+      "what": "firmware_measured"
+     },
+     "en": "Firmware released for this mower",
+     "with_reason": false,
+     "de": "Firmware für diesen Mäher freigegeben"
+    },
+    {
+     "when": {
+      "what": "firmware_revoked"
+     },
+     "en": "Firmware release taken back, a run failed",
+     "severity": "warning",
+     "with_reason": false,
+     "de": "Firmware-Freigabe zurückgenommen, ein Lauf ist durchgefallen"
+    },
+    {
+     "en": "Setup stage done",
+     "with_reason": false,
+     "de": "Einrichtungsabschnitt fertig"
+    }
+   ]
+  },
+  "SETUP_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "PORT_UNKNOWN"
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "when": {
+      "reason": "PORT_IN_USE"
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "when": {
+      "reason": "PORT_NOT_OPENED"
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "when": {
+      "reason": "LISTENING"
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "when": {
+      "reason": "BUSY",
+      "port": {
+       "present": true
+      }
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "en": "Setup step refused",
+     "de": "Einrichtungsschritt abgelehnt"
+    }
+   ]
+  },
+  "SETUP_BLOCKED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Setup step waiting",
+     "de": "Einrichtungsschritt wartet"
+    }
+   ]
+  },
+  "RECORDED_BODY_KEPT": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Sizes not saved with the areas",
+     "de": "Maße nicht an den Flächen gespeichert"
+    }
+   ]
+  },
+  "LEFTOVERS_ARMED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "area_m2": {
+       "present": true
+      }
+     },
+     "en": "Leftovers ready to mow ({area_m2:0} m²)",
+     "de": "Reste bereit zum Mähen ({area_m2:0} m²)"
+    },
+    {
+     "en": "Leftovers ready to mow",
+     "de": "Reste bereit zum Mähen"
     }
    ]
   }
@@ -564,7 +1557,52 @@
   ],
   "dock_failed": [
    {
+    "en": "marker lost",
+    "when": {
+     "cause": "MARKER_LOST"
+    },
+    "de": "Marker verloren"
+   },
+   {
+    "en": "marker not found",
+    "when": {
+     "cause": "MARKER_NOT_SEEN"
+    },
+    "de": "Marker nicht gefunden"
+   },
+   {
+    "en": "dock camera not measuring",
+    "when": {
+     "cause": "MARKER_UNAVAILABLE"
+    },
+    "de": "Dock-Kamera misst nicht"
+   },
+   {
+    "en": "marker does not match the map",
+    "when": {
+     "cause": "MARKER_MISMATCH"
+    },
+    "de": "Marker passt nicht zur Karte"
+   },
+   {
+    "en": "docking test refused",
+    "when": {
+     "cause": "TEST_START"
+    },
+    "unless": {
+     "message": {
+      "present": true
+     }
+    },
+    "de": "Andocktest abgelehnt"
+   },
+   {
     "en": "no contact with the charger",
+    "unless": {
+     "message": {
+      "present": true
+     }
+    },
     "de": "kein Ladekontakt"
    }
   ],
@@ -575,6 +1613,82 @@
    }
   ],
   "BUSY": [
+   {
+    "en": "the mower is driving, let it stand first",
+    "when": {
+     "type": "SETUP_REFUSED",
+     "state": "DRIVING"
+    },
+    "de": "der Mäher fährt, erst stehen lassen"
+   },
+   {
+    "en": "a calibration is running",
+    "when": {
+     "type": "SETUP_REFUSED",
+     "state": "CALIBRATING"
+    },
+    "de": "eine Kalibrierung läuft"
+   },
+   {
+    "en": "an update holds the mower right now",
+    "when": {
+     "type": "SETUP_REFUSED",
+     "state": "HOLD"
+    },
+    "de": "ein Update hält den Mäher gerade an"
+   },
+   {
+    "en": "another step runs or the mower is on its way",
+    "when": {
+     "type": "SETUP_REFUSED"
+    },
+    "de": "ein anderer Schritt läuft oder der Mäher ist unterwegs"
+   },
+   {
+    "en": "the mower is driving, let it stand first",
+    "when": {
+     "type": "SETUP_BLOCKED",
+     "state": "DRIVING"
+    },
+    "de": "der Mäher fährt, erst stehen lassen"
+   },
+   {
+    "en": "a calibration is running",
+    "when": {
+     "type": "SETUP_BLOCKED",
+     "state": "CALIBRATING"
+    },
+    "de": "eine Kalibrierung läuft"
+   },
+   {
+    "en": "an update holds the mower right now",
+    "when": {
+     "type": "SETUP_BLOCKED",
+     "state": "HOLD"
+    },
+    "de": "ein Update hält den Mäher gerade an"
+   },
+   {
+    "en": "another step runs or the mower is on its way",
+    "when": {
+     "type": "SETUP_BLOCKED"
+    },
+    "de": "ein anderer Schritt läuft oder der Mäher ist unterwegs"
+   },
+   {
+    "en": "another sound is being uploaded or checked",
+    "when": {
+     "type": "SOUND_REFUSED"
+    },
+    "de": "gerade wird schon ein anderer Ton hochgeladen oder geprüft"
+   },
+   {
+    "en": "the mower is working right now",
+    "when": {
+     "type": "UPDATE"
+    },
+    "de": "der Mäher arbeitet gerade"
+   },
    {
     "en": "busy: Idle",
     "when": {
@@ -604,6 +1718,27 @@
     "de": "beschäftigt: fährt"
    },
    {
+    "en": "busy: calibration drive",
+    "when": {
+     "state": "calibrating"
+    },
+    "de": "beschäftigt: Kalibrierfahrt"
+   },
+   {
+    "en": "busy: a setup step",
+    "when": {
+     "state": "setup"
+    },
+    "de": "beschäftigt: Einrichtungsschritt"
+   },
+   {
+    "en": "busy: checking its position on the docking station",
+    "when": {
+     "state": "checking"
+    },
+    "de": "beschäftigt: prüft die Position auf der Ladestation"
+   },
+   {
     "en": "busy: {state}",
     "when": {
      "state": {
@@ -619,8 +1754,49 @@
   ],
   "STILL_STOPPING": [
    {
+    "en": "the last calibration drive is still stopping, try again in a moment",
+    "when": {
+     "type": "CALIBRATION_REFUSED"
+    },
+    "de": "die letzte Kalibrierfahrt wird noch beendet, gleich noch einmal versuchen"
+   },
+   {
+    "en": "the last drive is still stopping, try again in a moment",
+    "when": {
+     "type": "DRIVE_REFUSED"
+    },
+    "de": "die letzte Fahrt wird noch beendet, gleich noch einmal versuchen"
+   },
+   {
     "en": "the last job is still stopping, try again in a moment",
-    "de": "der letzte Auftrag hält noch an, gleich noch einmal versuchen"
+    "de": "der letzte Mähvorgang wird noch beendet, gleich noch einmal versuchen"
+   }
+  ],
+  "WRONG_STATE": [
+   {
+    "en": "doesn't fit what the mower is doing now",
+    "de": "passt nicht zu dem, was der Mäher gerade tut"
+   }
+  ],
+  "NO_JOB": [
+   {
+    "en": "there is no interrupted job",
+    "de": "es gibt keinen unterbrochenen Mähvorgang"
+   }
+  ],
+  "CHANGED": [
+   {
+    "en": "the mower was already on the next part, nothing was skipped",
+    "when": {
+     "path": {
+      "present": true
+     }
+    },
+    "de": "der Mäher war schon im nächsten Abschnitt, nichts übersprungen"
+   },
+   {
+    "en": "the mower was already on the next area, nothing was skipped",
+    "de": "der Mäher war schon auf der nächsten Fläche, nichts übersprungen"
    }
   ],
   "STILL_SAVING": [
@@ -629,22 +1805,121 @@
     "de": "die letzte Kartenänderung wird noch gespeichert"
    }
   ],
+  "HOLD": [
+   {
+    "en": "update running until {until_clock}",
+    "when": {
+     "until_clock": {
+      "present": true
+     }
+    },
+    "de": "Update läuft bis {until_clock}"
+   },
+   {
+    "en": "update running",
+    "de": "Update läuft"
+   }
+  ],
   "EMERGENCY": [
+   {
+    "en": "emergency stop",
+    "when": {
+     "type": "INCIDENT"
+    },
+    "de": "Notaus"
+   },
    {
     "en": "emergency stop, reset it first",
     "de": "Notaus, erst zurücksetzen"
    }
   ],
+  "UNEXPECTED_RESTART": [
+   {
+    "en": "restarted without being stopped",
+    "de": "neu gestartet, ohne gestoppt zu sein"
+   }
+  ],
+  "CRASH": [
+   {
+    "en": "a process of MowBite OS ended by itself",
+    "de": "ein Prozess von MowBite OS hat sich von selbst beendet"
+   }
+  ],
+  "CALIBRATION_FAILED": [
+   {
+    "en": "calibration drive failed",
+    "de": "Kalibrierfahrt gescheitert"
+   }
+  ],
+  "DOCKING_FAILED": [
+   {
+    "en": "docking failed",
+    "de": "Andocken gescheitert"
+   }
+  ],
+  "MOW_MOTOR_SPINUP_FAILED": [
+   {
+    "en": "the blade didn't come up to speed",
+    "de": "das Messer kam nicht auf Drehzahl"
+   }
+  ],
+  "UNDOCKING_FAILED": [
+   {
+    "en": "leaving the dock failed",
+    "de": "Abdocken gescheitert"
+   }
+  ],
+  "POSITION_JUMP": [
+   {
+    "en": "position jumped {distance:2} m",
+    "when": {
+     "distance": {
+      "present": true
+     }
+    },
+    "de": "Position um {distance:2} m gesprungen"
+   },
+   {
+    "en": "position jumped",
+    "de": "Position gesprungen"
+   }
+  ],
+  "MARK": [
+   {
+    "en": "marked by you",
+    "de": "von dir markiert"
+   }
+  ],
+  "STOP": [
+   {
+    "en": "stopped without a command, no event told why",
+    "de": "ohne Befehl angehalten, kein Ereignis nannte den Grund"
+   }
+  ],
   "NO_SAFETY_MEASUREMENT": [
    {
-    "en": "no safety sensors on this platform, remote control only",
-    "de": "keine Sicherheitssensoren auf dieser Plattform, nur Fernsteuerung"
+    "en": "safety not yet verified on this platform, mowing and driving are blocked",
+    "de": "Sicherheit auf dieser Plattform noch nicht geprüft, Mähen und Fahren sind gesperrt"
    }
   ],
   "ON_DOCK": [
    {
+    "en": "on the docking station, take it off first",
+    "when": {
+     "type": "SETUP_REFUSED"
+    },
+    "de": "steht auf der Ladestation, erst herunternehmen"
+   },
+   {
+    "en": "on the docking station, take it off first",
+    "when": {
+     "type": "SETUP_BLOCKED"
+    },
+    "de": "steht auf der Ladestation, erst herunternehmen"
+   },
+   {
     "en": "on the docking station, drive it off by remote control first",
-    "de": "steht auf der Ladestation, erst per Fernsteuerung herunterfahren"
+    "de": "steht im Dock, erst per Fernsteuerung herausfahren"
    }
   ],
   "RAIN": [
@@ -653,7 +1928,122 @@
     "de": "Regen"
    }
   ],
+  "DARK": [
+   {
+    "en": "the sun has set",
+    "de": "die Sonne ist untergegangen"
+   }
+  ],
+  "SCHEDULE": [
+   {
+    "en": "the plan's end time has come",
+    "when": {
+     "detail": "end"
+    },
+    "de": "die Endzeit des Plans ist erreicht"
+   },
+   {
+    "en": "the plan's areas are paused",
+    "when": {
+     "detail": "pause"
+    },
+    "de": "die Flächen des Plans sind pausiert"
+   },
+   {
+    "en": "the schedule",
+    "de": "der Zeitplan"
+   }
+  ],
+  "NOT_DOCKED": [
+   {
+    "en": "not in the dock, a scheduled start only goes from there",
+    "de": "nicht im Dock, ein geplanter Start geht nur von dort"
+   }
+  ],
+  "BODY_OUT": [
+   {
+    "en": "on its plan the mower would stick out past the area's edges",
+    "de": "auf dem Plan würde der Mäher über die Ränder der Fläche hinausragen"
+   }
+  ],
+  "NO_PLAN": [
+   {
+    "en": "the planner can't make a plan for this area",
+    "de": "der Planer kann für diese Fläche keinen Plan erstellen"
+   }
+  ],
+  "START_UNREACHABLE": [
+   {
+    "en": "no part of the plan can be reached from the mower",
+    "de": "kein Teil des Plans ist vom Mäher aus erreichbar"
+   }
+  ],
+  "OBSTACLES_COVER_REST": [
+   {
+    "en": "obstacles kept in mind cover the rest of the area, {left_out:0} m of paths left out",
+    "when": {
+     "left_out": {
+      "present": true
+     }
+    },
+    "de": "gemerkte Hindernisse decken den Rest der Fläche ab, {left_out:0} m Bahnen ausgelassen"
+   },
+   {
+    "en": "obstacles kept in mind cover the rest of the area",
+    "de": "gemerkte Hindernisse decken den Rest der Fläche ab"
+   }
+  ],
+  "CLOCK_UNSAFE": [
+   {
+    "en": "the mower's clock was never set",
+    "when": {
+     "clock_reason": "never_synced"
+    },
+    "de": "die Uhr des Mähers wurde nie gestellt"
+   },
+   {
+    "en": "the mower's clock jumped",
+    "when": {
+     "clock_reason": "clock_jump"
+    },
+    "de": "die Uhr des Mähers ist gesprungen"
+   },
+   {
+    "en": "the mower's clock doesn't match the GPS time",
+    "when": {
+     "clock_reason": "gnss_mismatch"
+    },
+    "de": "die Uhr des Mähers passt nicht zur GPS-Zeit"
+   },
+   {
+    "en": "the mower's clock isn't confirmed",
+    "de": "die Uhr des Mähers ist nicht bestätigt"
+   }
+  ],
   "BATTERY_LOW": [
+   {
+    "en": "battery at {battery_percentage} %, the calibration drive needs {limit:0} %",
+    "when": {
+     "type": "CALIBRATION_REFUSED",
+     "battery_percentage": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "Akku bei {battery_percentage} %, die Kalibrierfahrt braucht {limit:0} %"
+   },
+   {
+    "en": "battery low ({battery_voltage:1} V)",
+    "when": {
+     "type": "DOCKING",
+     "battery_voltage": {
+      "present": true
+     }
+    },
+    "de": "Akku niedrig ({battery_voltage:1} V)"
+   },
    {
     "en": "battery low ({battery_voltage:1} V, at least {limit:1} V needed)",
     "when": {
@@ -680,6 +2070,157 @@
     "de": "Akku niedrig"
    }
   ],
+  "BATTERY_CRITICAL": [
+   {
+    "en": "battery critically low ({battery_voltage:1} V)",
+    "when": {
+     "battery_voltage": {
+      "present": true
+     }
+    },
+    "de": "Akku kritisch niedrig ({battery_voltage:1} V)"
+   },
+   {
+    "en": "battery critically low",
+    "de": "Akku kritisch niedrig"
+   }
+  ],
+  "BATTERY_HOT": [
+   {
+    "en": "battery too hot ({temperature:0} °C, the limit is {limit:0} °C)",
+    "when": {
+     "temperature": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "Akku zu heiß ({temperature:0} °C, Grenze {limit:0} °C)"
+   },
+   {
+    "en": "battery too hot ({temperature:0} °C)",
+    "when": {
+     "temperature": {
+      "present": true
+     }
+    },
+    "de": "Akku zu heiß ({temperature:0} °C)"
+   },
+   {
+    "en": "battery too hot",
+    "de": "Akku zu heiß"
+   }
+  ],
+  "MOTOR_HOT": [
+   {
+    "en": "mow motor still too hot ({temperature:0} °C, it has to cool down to {limit:0} °C)",
+    "when": {
+     "type": "MOWING_REFUSED",
+     "temperature": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "Mähmotor noch zu heiß ({temperature:0} °C, er muss auf {limit:0} °C abkühlen)"
+   },
+   {
+    "en": "mow motor too hot ({temperature:0} °C, the limit is {limit:0} °C)",
+    "when": {
+     "temperature": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "Mähmotor zu heiß ({temperature:0} °C, Grenze {limit:0} °C)"
+   },
+   {
+    "en": "mow motor too hot ({temperature:0} °C)",
+    "when": {
+     "temperature": {
+      "present": true
+     }
+    },
+    "de": "Mähmotor zu heiß ({temperature:0} °C)"
+   },
+   {
+    "en": "mow motor too hot",
+    "de": "Mähmotor zu heiß"
+   }
+  ],
+  "NO_CHARGE_CURRENT": [
+   {
+    "en": "in the dock, but no charge current ({current:2} A, at least {limit:2} A expected)",
+    "when": {
+     "type": "CHARGING_LOST",
+     "current": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "im Dock, aber kein Ladestrom ({current:2} A, erwartet mindestens {limit:2} A)"
+   },
+   {
+    "en": "in the dock, but no charge current",
+    "when": {
+     "type": "CHARGING_LOST"
+    },
+    "de": "im Dock, aber kein Ladestrom"
+   },
+   {
+    "en": "on the contacts but not charging",
+    "de": "auf den Kontakten, lädt aber nicht"
+   }
+  ],
+  "NO_DOCK": [
+   {
+    "en": "no docking station on the map",
+    "de": "kein Dock auf der Karte"
+   }
+  ],
+  "DOCK_UNREACHABLE": [
+   {
+    "en": "the docking station is outside the areas it may drive in",
+    "de": "das Dock liegt außerhalb des befahrbaren Bereichs"
+   }
+  ],
+  "REFERENCE_MISMATCH": [
+   {
+    "en": "the docking station is {distance:2} m from where the map has it, at most {limit:2} m allowed",
+    "when": {
+     "distance": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "das Dock steht {distance:2} m neben der Stelle auf der Karte, erlaubt sind höchstens {limit:2} m"
+   },
+   {
+    "en": "the docking station is not where the map has it",
+    "de": "das Dock steht nicht dort, wo die Karte es hat"
+   }
+  ],
+  "NO_DOCK_CONTACT": [
+   {
+    "en": "off the charging contacts",
+    "when": {
+     "type": "CHARGING_LOST"
+    },
+    "de": "nicht mehr auf den Ladekontakten"
+   },
+   {
+    "en": "no contact with the docking station",
+    "de": "kein Kontakt zum Dock"
+   }
+  ],
   "NO_POSITION": [
    {
     "en": "no position",
@@ -693,6 +2234,13 @@
    }
   ],
   "POSITION_ACCURACY": [
+   {
+    "en": "no position",
+    "when": {
+     "no_fix": true
+    },
+    "de": "keine Position"
+   },
    {
     "en": "position accurate to {accuracy:2} m, points need {limit:2} m or better",
     "when": {
@@ -712,7 +2260,7 @@
     "when": {
      "action": "record_dock"
     },
-    "de": "Position auf {accuracy:2} m genau, die Ladestation braucht {limit:2} m oder besser"
+    "de": "Position auf {accuracy:2} m genau, das Dock braucht {limit:2} m oder besser"
    },
    {
     "en": "position not accurate enough",
@@ -739,14 +2287,14 @@
   ],
   "NO_HEADING": [
    {
-    "en": "heading not known yet, drive a few metres by remote control",
-    "de": "Fahrtrichtung noch unbekannt, ein paar Meter per Fernsteuerung fahren"
+    "en": "heading not known yet",
+    "de": "Ausrichtung noch unbekannt"
    }
   ],
   "HEADING": [
    {
     "en": "heading not good enough",
-    "de": "Fahrtrichtung nicht genau genug"
+    "de": "Ausrichtung nicht genau genug"
    }
   ],
   "MAP_MISMATCH": [
@@ -792,10 +2340,28 @@
     "de": "der Bahnfolger läuft nicht"
    }
   ],
+  "MARKER_UNAVAILABLE": [
+   {
+    "en": "the camera towards the docking station cannot measure the marker right now",
+    "de": "die Kamera zur Ladestation kann den Marker gerade nicht messen"
+   }
+  ],
+  "NO_CHARGE_CONTACTS": [
+   {
+    "en": "no charge contacts are set for this mower, it cannot dock",
+    "de": "für diesen Mäher sind keine Ladekontakte eingetragen, er kann nicht andocken"
+   }
+  ],
   "MANUAL": [
    {
     "en": "by hand",
     "de": "von Hand"
+   }
+  ],
+  "TEST": [
+   {
+    "en": "docking test by camera",
+    "de": "Andock-Test nach Kamera"
    }
   ],
   "CROSS_TRACK": [
@@ -812,11 +2378,32 @@
   ],
   "TIMEOUT": [
    {
-    "en": "not getting on, maybe stuck",
+    "en": "took too long",
+    "when": {
+     "type": "CALIBRATION_FAILED"
+    },
+    "de": "hat zu lange gedauert"
+   },
+   {
+    "en": "the camera didn't answer in time, the camera list shows whether it worked",
+    "when": {
+     "type": "CAMERA_UNLOCK_REFUSED"
+    },
+    "de": "die Kamera hat nicht rechtzeitig geantwortet, die Kameraliste zeigt, ob es geklappt hat"
+   },
+   {
+    "en": "not making progress, maybe stuck",
     "de": "kommt nicht weiter, steckt vielleicht fest"
    }
   ],
   "INVALID": [
+   {
+    "en": "the mower didn't accept this request",
+    "when": {
+     "type": "UPDATE_REFUSED"
+    },
+    "de": "der Mäher hat diese Anfrage nicht angenommen"
+   },
    {
     "en": "the path is not valid",
     "de": "die Bahn ist ungültig"
@@ -920,7 +2507,7 @@
   ],
   "TOO_MANY_POINTS": [
    {
-    "en": "the line has {limit} points, the most there can be: close it",
+    "en": "the line has {limit} points, the maximum: close it",
     "de": "die Linie hat {limit} Punkte, mehr gehen nicht: schließe sie"
    }
   ],
@@ -934,6 +2521,12 @@
    {
     "en": "only {distance:2} m from the first point, the direction needs at least {limit:2} m",
     "de": "nur {distance:2} m vom ersten Punkt, für die Richtung sind mindestens {limit:2} m nötig"
+   }
+  ],
+  "REVERSING": [
+   {
+    "en": "reversing takes back the points ahead of it, drive forward to record",
+    "de": "rückwärts nimmt die Punkte vor ihm zurück, zum Aufnehmen vorwärts fahren"
    }
   ],
   "SAVE_FAILED": [
@@ -982,6 +2575,18 @@
     "de": "Speichern fehlgeschlagen"
    }
   ],
+  "SHAPE_OUTSIDE": [
+   {
+    "en": "the outline leaves out parts of the mower, it may touch things with them",
+    "de": "der Umriss lässt Teile des Mähers aus, damit kann er anstoßen"
+   }
+  ],
+  "BELOW_DEFAULT": [
+   {
+    "en": "smaller than from the factory, the planner's body check works with the smaller outline",
+    "de": "kleiner als ab Werk, die Körperprüfung des Planers rechnet mit dem kleineren Umriss"
+   }
+  ],
   "OUTLIERS": [
    {
     "en": "back on GPS after outliers",
@@ -993,15 +2598,1396 @@
     "en": "back on GPS after a gap",
     "de": "wieder auf GPS nach einer Lücke"
    }
+  ],
+  "STILL_TILTED": [
+   {
+    "en": "still tilted ({angle:0}°, less than {limit:0}° needed)",
+    "when": {
+     "angle": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "noch geneigt ({angle:0}°, weniger als {limit:0}° nötig)"
+   },
+   {
+    "en": "still tilted",
+    "de": "noch geneigt"
+   }
+  ],
+  "TILT_UNKNOWN": [
+   {
+    "en": "tilt unknown, no data from the IMU for {seconds:1} s",
+    "when": {
+     "seconds": {
+      "present": true
+     }
+    },
+    "de": "Neigung unbekannt, seit {seconds:1} s keine Daten von der IMU"
+   },
+   {
+    "en": "tilt unknown, no data from the IMU",
+    "de": "Neigung unbekannt, keine Daten von der IMU"
+   }
+  ],
+  "STILL_ACTIVE": [
+   {
+    "en": "still active",
+    "de": "besteht weiter"
+   }
+  ],
+  "LATCH_CHANGED": [
+   {
+    "en": "a new emergency reason came up",
+    "de": "ein neuer Notaus-Grund kam dazu"
+   }
+  ],
+  "SILENT": [
+   {
+    "en": "the mower is checking that it stops by itself without its controller, wait a moment and reset again",
+    "de": "der Mäher prüft gerade, ob er ohne Steuerung von selbst anhält, kurz warten und dann erneut freigeben"
+   }
+  ],
+  "LEARNING": [
+   {
+    "en": "the mower is assigning its inputs, finish or stop that in the setup",
+    "de": "der Mäher ordnet gerade seine Eingänge zu, das in der Einrichtung abschließen oder abbrechen"
+   }
+  ],
+  "FOREIGN_HOST": [
+   {
+    "en": "another computer is talking to the board",
+    "de": "ein anderer Rechner spricht mit der Platine"
+   }
+  ],
+  "DRIVER_MISSING": [
+   {
+    "en": "the hardware driver is not reporting, the camera waits for it",
+    "when": {
+     "type": "CAMERA_REFUSED"
+    },
+    "de": "der Hardware-Treiber meldet sich nicht, die Kamera wartet auf ihn"
+   },
+   {
+    "en": "the hardware driver is not reporting, the camera waits for it",
+    "when": {
+     "type": "CAMERA_CHANGED"
+    },
+    "de": "der Hardware-Treiber meldet sich nicht, die Kamera wartet auf ihn"
+   },
+   {
+    "en": "the hardware driver is not running",
+    "de": "der Hardware-Treiber läuft nicht"
+   }
+  ],
+  "SAFETY_MISSING": [
+   {
+    "en": "the safety filter is not running",
+    "de": "der Sicherheitsfilter läuft nicht"
+   }
+  ],
+  "NO_ANSWER": [
+   {
+    "en": "no answer in time",
+    "de": "keine rechtzeitige Antwort"
+   }
+  ],
+  "NO_FILE": [
+   {
+    "en": "the mower has no sound for this situation",
+    "de": "für diese Situation hat der Mäher keinen Ton"
+   }
+  ],
+  "NOT_MP3": [
+   {
+    "en": "the file is not an MP3 the mower can play",
+    "de": "die Datei ist keine MP3, die der Mäher abspielen kann"
+   }
+  ],
+  "TOO_LONG": [
+   {
+    "en": "the sound is {seconds:1} s long, at most {limit} s",
+    "when": {
+     "seconds": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "der Ton ist {seconds:1} s lang, höchstens {limit} s"
+   },
+   {
+    "en": "the sound is longer than {limit} s",
+    "when": {
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "der Ton ist länger als {limit} s"
+   },
+   {
+    "en": "the sound is too long",
+    "de": "der Ton ist zu lang"
+   }
+  ],
+  "TOO_SHORT": [
+   {
+    "en": "the sound is only {seconds:1} s long, at least {limit:1} s",
+    "when": {
+     "seconds": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "der Ton ist nur {seconds:1} s lang, mindestens {limit:1} s"
+   },
+   {
+    "en": "the sound is too short",
+    "de": "der Ton ist zu kurz"
+   }
+  ],
+  "TOO_LARGE": [
+   {
+    "en": "the file is larger than 2 MB",
+    "when": {
+     "limit": 2097152
+    },
+    "de": "die Datei ist größer als 2 MB"
+   },
+   {
+    "en": "the file is too large",
+    "de": "die Datei ist zu groß"
+   }
+  ],
+  "CHECKSUM": [
+   {
+    "en": "the file arrived damaged, upload it again",
+    "de": "die Datei kam beschädigt an, bitte noch einmal hochladen"
+   }
+  ],
+  "NO_SPACE": [
+   {
+    "en": "no space left on the mower, delete another sound of your own or choose a smaller file",
+    "de": "kein Platz mehr auf dem Mäher, einen anderen eigenen Ton löschen oder eine kleinere Datei wählen"
+   }
+  ],
+  "PART_ORDER": [
+   {
+    "en": "a part of the file arrived out of order, upload it again",
+    "de": "ein Teil der Datei kam in falscher Reihenfolge an, bitte noch einmal hochladen"
+   }
+  ],
+  "RESTART_HOLD_STAYS": [
+   {
+    "en": "the hold after the unexpected restart couldn't be removed",
+    "de": "die Sperre nach dem unerwarteten Neustart ließ sich nicht aufheben"
+   }
+  ],
+  "CAMERA_BUSY": [
+   {
+    "en": "two are watching already, at most two at a time",
+    "de": "es sehen schon zwei zu, mehr als zwei gleichzeitig gehen nicht"
+   }
+  ],
+  "LOCKED_AFTER_CRASH": [
+   {
+    "en": "the mower's system crashed while this camera ran, it stays off until it's unlocked",
+    "de": "das System des Mähers ist abgestürzt, während diese Kamera lief, sie bleibt aus, bis sie entsperrt ist"
+   }
+  ],
+  "NOT_SET_UP": [
+   {
+    "en": "the camera is not set up on the mower",
+    "de": "die Kamera ist auf dem Mäher nicht eingerichtet"
+   }
+  ],
+  "NOT_LOCKED": [
+   {
+    "en": "this camera isn't locked after a crash",
+    "de": "diese Kamera ist nicht nach einem Absturz gesperrt"
+   }
+  ],
+  "NOT_AT_REST": [
+   {
+    "en": "only while the mower stands, does nothing and the blade is still",
+    "de": "nur wenn der Mäher steht, nichts tut und das Messer still steht"
+   }
+  ],
+  "FAILED": [
+   {
+    "en": "the mower couldn't make the change, try again",
+    "when": {
+     "type": "UPDATE_REFUSED"
+    },
+    "de": "der Mäher konnte die Änderung nicht übernehmen, noch einmal versuchen"
+   },
+   {
+    "en": "the lock of the camera couldn't be deleted: {detail}",
+    "when": {
+     "detail": {
+      "present": true
+     }
+    },
+    "de": "die Sperre der Kamera ließ sich nicht löschen: {detail}"
+   },
+   {
+    "en": "the lock of the camera couldn't be deleted",
+    "de": "die Sperre der Kamera ließ sich nicht löschen"
+   }
+  ],
+  "BLADE_RUNNING": [
+   {
+    "en": "not while the blade is running",
+    "de": "nicht, solange das Messer läuft"
+   }
+  ],
+  "TOO_HOT": [
+   {
+    "en": "the mower's computer is too hot, the camera pauses",
+    "de": "der Rechner des Mähers ist zu heiß, die Kamera macht Pause"
+   }
+  ],
+  "NO_SIGNAL": [
+   {
+    "en": "the camera gives no picture right now",
+    "de": "die Kamera liefert gerade kein Bild"
+   }
+  ],
+  "TOO_DARK": [
+   {
+    "en": "too dark to see",
+    "de": "zu dunkel zum Sehen"
+   }
+  ],
+  "TOO_BRIGHT": [
+   {
+    "en": "too bright, glare or a low sun",
+    "de": "zu hell, Blendung oder tiefe Sonne"
+   }
+  ],
+  "COVERED": [
+   {
+    "en": "the lens is covered or dirty",
+    "de": "die Linse ist verdeckt oder schmutzig"
+   }
+  ],
+  "MAP_CHANGED": [
+   {
+    "en": "the mowing areas changed while mowing, Continue plans anew",
+    "de": "die Mähflächen haben sich beim Mähen geändert, Weiter plant neu"
+   }
+  ],
+  "DOCK_CONTACT": [
+   {
+    "en": "touched the docking station while mowing",
+    "de": "beim Mähen die Ladestation berührt"
+   }
+  ],
+  "POSITION_UNSTABLE": [
+   {
+    "en": "lost the position {times} times in a row without getting on",
+    "when": {
+     "times": {
+      "present": true
+     }
+    },
+    "de": "{times}-mal hintereinander die Position verloren, ohne voranzukommen"
+   },
+   {
+    "en": "lost the position again and again without getting on",
+    "de": "immer wieder die Position verloren, ohne voranzukommen"
+   }
+  ],
+  "OBSTACLE": [
+   {
+    "en": "the camera still sees a person in the way",
+    "when": {
+     "type": "MOWING_REFUSED",
+     "kind": "PERSON"
+    },
+    "de": "die Kamera sieht noch eine Person im Weg"
+   },
+   {
+    "en": "the camera still sees an animal in the way",
+    "when": {
+     "type": "MOWING_REFUSED",
+     "kind": "ANIMAL"
+    },
+    "de": "die Kamera sieht noch ein Tier im Weg"
+   },
+   {
+    "en": "the camera still sees an obstacle in the way",
+    "when": {
+     "type": "MOWING_REFUSED"
+    },
+    "de": "die Kamera sieht noch ein Hindernis im Weg"
+   },
+   {
+    "en": "a person in the way",
+    "when": {
+     "kind": "PERSON"
+    },
+    "de": "eine Person im Weg"
+   },
+   {
+    "en": "an animal in the way",
+    "when": {
+     "kind": "ANIMAL"
+    },
+    "de": "ein Tier im Weg"
+   },
+   {
+    "en": "an obstacle in the way",
+    "de": "ein Hindernis im Weg"
+   }
+  ],
+  "DATA_ROLLBACK": [
+   {
+    "en": "the map of the restored backup isn't confirmed yet",
+    "de": "die Karte der zurückgeholten Sicherung ist noch nicht bestätigt"
+   }
+  ],
+  "SELF_TEST": [
+   {
+    "en": "the camera is still testing itself after the start, for that the mower has to stand with the blade off",
+    "de": "die Kamera prüft sich nach dem Start noch selbst, dafür muss der Mäher stehen und das Messer aus sein"
+   }
+  ],
+  "KERNEL_CRASH": [
+   {
+    "en": "the kernel crashed",
+    "de": "der Kernel ist abgestürzt"
+   }
+  ],
+  "OS_CRASH": [
+   {
+    "en": "MowBite OS crashed",
+    "de": "MowBite OS abgestürzt"
+   }
+  ],
+  "POWER_LOSS": [
+   {
+    "en": "interrupted while working",
+    "when": {
+     "hold": true
+    },
+    "de": "Unterbrechung während der Arbeit"
+   },
+   {
+    "en": "power cut or reset",
+    "de": "Stromausfall oder Reset"
+   }
+  ],
+  "NODE_STALLED": [
+   {
+    "en": "a part of MowBite OS stopped responding",
+    "de": "ein Teil von MowBite OS hat nicht mehr reagiert"
+   }
+  ],
+  "STORAGE_NOT_WRITABLE": [
+   {
+    "en": "the mower can't save the state of the setup",
+    "when": {
+     "type": "SETUP_REFUSED"
+    },
+    "de": "der Mäher kann den Stand der Einrichtung nicht speichern"
+   },
+   {
+    "en": "the mower can't save the state of the setup",
+    "when": {
+     "type": "SETUP_BLOCKED"
+    },
+    "de": "der Mäher kann den Stand der Einrichtung nicht speichern"
+   },
+   {
+    "en": "the mower can't write to its storage, starting is blocked until it can",
+    "de": "der Mäher kann seinen Speicher nicht beschreiben, Starten ist gesperrt, bis es wieder geht"
+   }
+  ],
+  "CRASH_LOOP": [
+   {
+    "en": "it crashed {restarts} times and stays off",
+    "when": {
+     "restarts": {
+      "present": true
+     }
+    },
+    "de": "es ist {restarts}-mal abgestürzt und bleibt aus"
+   },
+   {
+    "en": "it crashed several times and stays off",
+    "de": "es ist mehrmals abgestürzt und bleibt aus"
+   }
+  ],
+  "DATA_DIR_LOCKED": [
+   {
+    "en": "another MowBite OS holds the mower's data",
+    "de": "ein anderes MowBite OS hält die Daten des Mähers"
+   }
+  ],
+  "DATA_ERROR": [
+   {
+    "en": "it can't read or prepare its data",
+    "de": "es kann seine Daten nicht lesen oder vorbereiten"
+   }
+  ],
+  "DATA_NO_SPACE": [
+   {
+    "en": "no space on the mower to back up its data before starting",
+    "de": "kein Platz auf dem Mäher, um die Daten vor dem Start zu sichern"
+   }
+  ],
+  "DDS_PROFILE": [
+   {
+    "en": "the profile its parts talk by is missing or unreadable",
+    "de": "das Profil, über das seine Teile miteinander sprechen, fehlt oder ist nicht lesbar"
+   }
+  ],
+  "SCHEMA_NEWER": [
+   {
+    "en": "the mower's data is from a newer version of it",
+    "de": "die Daten des Mähers stammen von einer neueren Version"
+   }
+  ],
+  "APP_TOO_OLD": [
+   {
+    "en": "this version of the app is too old for the MowBite OS on the mower",
+    "de": "diese Version der App ist zu alt für das MowBite OS auf dem Mäher"
+   }
+  ],
+  "OS_TOO_OLD": [
+   {
+    "en": "this version of the app needs a newer MowBite OS",
+    "de": "diese Version der App braucht ein neueres MowBite OS"
+   }
+  ],
+  "APP_API_BREAK": [
+   {
+    "en": "this version of the app was built for another break of the interface than the MowBite OS on the mower",
+    "de": "diese Version der App ist für eine andere Bruchstufe der Schnittstelle gebaut als das MowBite OS auf dem Mäher"
+   }
+  ],
+  "PLANNER_INTERFACE": [
+   {
+    "en": "this version of the planner doesn't speak the interface of the MowBite OS on the mower",
+    "de": "diese Version des Planers spricht nicht die Schnittstelle des MowBite OS auf dem Mäher"
+   }
+  ],
+  "PLANNER_DATA": [
+   {
+    "en": "this version of the planner keeps its data another way than the MowBite OS on the mower reads it",
+    "de": "diese Version des Planers speichert ihre Daten anders, als das MowBite OS auf dem Mäher sie liest"
+   }
+  ],
+  "JOB_OPEN": [
+   {
+    "en": "waiting until the started mowing job is finished or reset",
+    "de": "wartet, bis der begonnene Mähauftrag fertig oder zurückgesetzt ist"
+   }
+  ],
+  "SCHEDULED_START": [
+   {
+    "en": "the schedule starts mowing at {at_clock}",
+    "when": {
+     "at_clock": {
+      "present": true
+     }
+    },
+    "de": "der Zeitplan startet um {at_clock} zum Mähen"
+   },
+   {
+    "en": "the schedule starts mowing soon",
+    "de": "der Zeitplan startet gleich zum Mähen"
+   }
+  ],
+  "BAD_BUNDLE": [
+   {
+    "en": "the update file is damaged",
+    "de": "die Update-Datei ist beschädigt"
+   }
+  ],
+  "BAD_ORIGIN": [
+   {
+    "en": "the update isn't from a source set up on the mower",
+    "de": "das Update kommt aus keiner auf dem Mäher eingerichteten Quelle"
+   }
+  ],
+  "BAD_SIGNATURE": [
+   {
+    "en": "the update isn't signed with a known key",
+    "de": "das Update ist mit keinem bekannten Schlüssel signiert"
+   }
+  ],
+  "PLATFORM_MISMATCH": [
+   {
+    "en": "the update is built for another mower model",
+    "de": "das Update ist für ein anderes Mähermodell gebaut"
+   }
+  ],
+  "PLATFORM_CONFIG": [
+   {
+    "en": "values of this mower model are missing",
+    "de": "Werte dieses Mähermodells fehlen"
+   }
+  ],
+  "BASE_TOO_OLD": [
+   {
+    "en": "needs a newer base system on the mower, it isn't installed by itself",
+    "de": "braucht ein neueres Grundsystem auf dem Mäher und wird nicht von selbst installiert"
+   }
+  ],
+  "BLOCKED": [
+   {
+    "en": "skipped by the automatic update: it failed before, was taken back or doesn't fit this mower",
+    "de": "von der Automatik übersprungen: vorher gescheitert, zurückgenommen oder unpassend für diesen Mäher"
+   }
+  ],
+  "INTERNAL": [
+   {
+    "en": "an error in the updater of MowBite OS",
+    "de": "ein Fehler im Updater von MowBite OS"
+   }
+  ],
+  "INTERRUPTED": [
+   {
+    "en": "MowBite OS restarted while the step ran",
+    "when": {
+     "type": "SETUP_STEP"
+    },
+    "de": "MowBite OS ist während des Schritts neu gestartet"
+   },
+   {
+    "en": "the switch was interrupted twice, the mower is back on the version before",
+    "de": "das Umschalten wurde zweimal unterbrochen, der Mäher ist wieder bei der vorigen Version"
+   }
+  ],
+  "LIBRARY_MISSING": [
+   {
+    "en": "a library it needs is missing on the mower",
+    "de": "eine benötigte Bibliothek fehlt auf dem Mäher"
+   }
+  ],
+  "NO_HOLD": [
+   {
+    "en": "MowBite OS couldn't hold the mower for the update",
+    "de": "MowBite OS konnte den Mäher für das Update nicht anhalten"
+   }
+  ],
+  "OLD_SERIAL": [
+   {
+    "en": "not newer than the version running",
+    "de": "nicht neuer als die laufende Version"
+   }
+  ],
+  "ROLLED_BACK_BY_HAND": [
+   {
+    "en": "taken back by hand, it isn't installed again by itself",
+    "de": "von Hand zurückgenommen, wird nicht von selbst wieder installiert"
+   }
+  ],
+  "UNFINISHED": [
+   {
+    "en": "an earlier update didn't finish",
+    "de": "ein früheres Update wurde nicht beendet"
+   }
+  ],
+  "UNHEALTHY": [
+   {
+    "en": "MowBite OS didn't run properly after the update, the mower went back to the version before",
+    "de": "MowBite OS lief nach dem Update nicht richtig, der Mäher ist zur vorigen Version zurückgekehrt"
+   }
+  ],
+  "UPDATE_NO_SPACE": [
+   {
+    "en": "not enough space on the mower to unpack the update",
+    "de": "nicht genug Platz auf dem Mäher, um das Update zu entpacken"
+   }
+  ],
+  "START_NOT_OK": [
+   {
+    "en": "the newly installed mower isn't fully up yet: {message}",
+    "when": {
+     "message": {
+      "present": true
+     }
+    },
+    "de": "der neu installierte Mäher läuft noch nicht ganz: {message}"
+   },
+   {
+    "en": "the newly installed mower isn't fully up yet: a service failed, the WLAN is missing or MowBite OS isn't running",
+    "de": "der neu installierte Mäher läuft noch nicht ganz: ein Dienst ist ausgefallen, das WLAN fehlt oder MowBite OS läuft noch nicht"
+   }
+  ],
+  "UNSUPPORTED": [
+   {
+    "en": "this camera can't be unlocked from the app",
+    "when": {
+     "type": "CAMERA_UNLOCK_REFUSED"
+    },
+    "de": "diese Kamera lässt sich nicht aus der App entsperren"
+   },
+   {
+    "en": "this mower or its system can't do this",
+    "de": "dieser Mäher oder sein System kann das nicht"
+   }
+  ],
+  "WIFI_FAILED": [
+   {
+    "en": "the mower couldn't join this WLAN, the previous connection stays",
+    "de": "der Mäher konnte sich nicht mit diesem WLAN verbinden, die bisherige Verbindung bleibt"
+   }
+  ],
+  "NO_PASSWORD": [
+   {
+    "en": "root has no password yet, set one to turn SSH on",
+    "de": "root hat noch kein Passwort, zum Einschalten von SSH eines setzen"
+   }
+  ],
+  "NOT_UPDATING": [
+   {
+    "en": "no update is running",
+    "de": "es läuft kein Update"
+   }
+  ],
+  "NO_NEWER": [
+   {
+    "en": "MowBite OS is up to date",
+    "de": "MowBite OS ist aktuell"
+   }
+  ],
+  "NO_PREVIOUS": [
+   {
+    "en": "there is no version before this one to go back to",
+    "de": "es gibt keine vorige Version, zu der es zurückgehen könnte"
+   }
+  ],
+  "UNKNOWN_REVISION": [
+   {
+    "en": "the mower doesn't know this version",
+    "de": "der Mäher kennt diese Version nicht"
+   }
+  ],
+  "NO_RTK": [
+   {
+    "en": "the exact position (RTK fix) was lost on the way",
+    "when": {
+     "type": "SETUP_STEP"
+    },
+    "de": "die genaue Position (RTK-Fix) ging unterwegs verloren"
+   },
+   {
+    "en": "no RTK fix",
+    "de": "kein RTK-Fix"
+   }
+  ],
+  "NO_ROOM": [
+   {
+    "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m",
+    "when": {
+     "length": {
+      "present": true
+     },
+     "free_length": {
+      "present": true
+     }
+    },
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m"
+   },
+   {
+    "en": "not enough room here for the calibration drive",
+    "de": "hier ist zu wenig Platz für die Kalibrierfahrt"
+   }
+  ],
+  "SLOPE": [
+   {
+    "en": "the ground is too steep ({slope:0}°, at most {limit:0}°)",
+    "when": {
+     "slope": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "der Boden ist zu steil ({slope:0}°, höchstens {limit:0}°)"
+   },
+   {
+    "en": "the ground is too steep",
+    "de": "der Boden ist zu steil"
+   }
+  ],
+  "GNSS_RATE": [
+   {
+    "en": "the GPS reports {rate:1} times a second, {limit:1} needed",
+    "when": {
+     "rate": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "das GPS meldet sich {rate:1}-mal pro Sekunde, nötig sind {limit:1}"
+   },
+   {
+    "en": "the GPS reports too seldom",
+    "de": "das GPS meldet sich zu selten"
+   }
+  ],
+  "SENSOR_MISSING": [
+   {
+    "en": "a sensor it needs reports {rate:1} times a second, {limit:1} needed",
+    "when": {
+     "rate": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "ein nötiger Sensor meldet sich {rate:1}-mal pro Sekunde, nötig sind {limit:1}"
+   },
+   {
+    "en": "a sensor it needs doesn't report",
+    "de": "ein nötiger Sensor meldet sich nicht"
+   }
+  ],
+  "CALIBRATION_MISSING": [
+   {
+    "en": "no sign from the calibration program for {seconds:0} s",
+    "when": {
+     "seconds": {
+      "present": true
+     }
+    },
+    "de": "seit {seconds:0} s kein Lebenszeichen vom Kalibrierprogramm"
+   },
+   {
+    "en": "the calibration program is not running",
+    "de": "das Kalibrierprogramm läuft nicht"
+   }
+  ],
+  "IMU_GRAVITY": [
+   {
+    "en": "the IMU measures {gravity:1} m/s² of gravity, that's not right",
+    "when": {
+     "gravity": {
+      "present": true
+     }
+    },
+    "de": "die IMU misst {gravity:1} m/s² Schwerkraft, das stimmt nicht"
+   },
+   {
+    "en": "the IMU doesn't measure gravity as it should",
+    "de": "die IMU misst die Schwerkraft nicht richtig"
+   }
+  ],
+  "GYRO_SIGN": [
+   {
+    "en": "the gyro measures turning the other way than the wheels",
+    "de": "das Gyroskop misst die Drehung andersherum als die Räder"
+   }
+  ],
+  "GYRO_OFFSET": [
+   {
+    "en": "the gyro measures turning while the mower stands",
+    "de": "das Gyroskop misst eine Drehung, obwohl der Mäher steht"
+   }
+  ],
+  "NOT_STANDING": [
+   {
+    "en": "the mower moved while it should stand still",
+    "de": "der Mäher hat sich bewegt, obwohl er stillstehen sollte"
+   }
+  ],
+  "NOT_MOVING": [
+   {
+    "en": "doesn't move",
+    "de": "bewegt sich nicht"
+   }
+  ],
+  "NOT_TURNING": [
+   {
+    "en": "doesn't turn",
+    "de": "dreht sich nicht"
+   }
+  ],
+  "TURN_SLIDE": [
+   {
+    "en": "slid away while turning on the spot",
+    "de": "beim Drehen auf der Stelle weggerutscht"
+   }
+  ],
+  "OVERSPEED": [
+   {
+    "en": "drove faster than it should",
+    "de": "fuhr schneller als erlaubt"
+   }
+  ],
+  "LEFT_LANE": [
+   {
+    "en": "left its lane",
+    "de": "hat seine Spur verlassen"
+   }
+  ],
+  "LOST": [
+   {
+    "en": "none from the NTRIP caster for {limit:0} s",
+    "when": {
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "seit {limit:0} s keine vom NTRIP-Caster"
+   },
+   {
+    "en": "none from the NTRIP caster",
+    "de": "keine vom NTRIP-Caster"
+   }
+  ],
+  "RESTORED": [
+   {
+    "en": "coming again",
+    "de": "kommen wieder"
+   }
+  ],
+  "REJECTED": [
+   {
+    "en": "the NTRIP caster turned the login down (HTTP {code})",
+    "when": {
+     "code": {
+      "present": true
+     }
+    },
+    "de": "der NTRIP-Caster hat die Anmeldung abgelehnt (HTTP {code})"
+   },
+   {
+    "en": "the NTRIP caster turned the login down",
+    "de": "der NTRIP-Caster hat die Anmeldung abgelehnt"
+   }
+  ],
+  "SOURCE_CHANGED": [
+   {
+    "en": "from another caster or mountpoint than before",
+    "de": "von einem anderen Caster oder Mountpoint als vorher"
+   }
+  ],
+  "CORRELATION_DATA": [
+   {
+    "en": "its correlation data is longer than {limit} bytes",
+    "when": {
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "ihre Korrelationsdaten sind länger als {limit} Byte"
+   },
+   {
+    "en": "its correlation data is too long",
+    "de": "ihre Korrelationsdaten sind zu lang"
+   }
+  ],
+  "RESPONSE_TOPIC": [
+   {
+    "en": "its response topic is not rpc/response/ and a token",
+    "de": "ihr Antwort-Topic ist nicht rpc/response/ mit einem Token"
+   }
+  ],
+  "NOT_SEEN": [
+   {
+    "en": "the mower didn't notice the action",
+    "de": "der Mäher hat den Handgriff nicht bemerkt"
+   }
+  ],
+  "WRONG_INPUT": [
+   {
+    "en": "input {seen} switched instead of the one expected",
+    "when": {
+     "seen": {
+      "present": true
+     }
+    },
+    "de": "Eingang {seen} hat statt des erwarteten geschaltet"
+   },
+   {
+    "en": "another input switched than the one expected",
+    "de": "ein anderer Eingang als der erwartete hat geschaltet"
+   }
+  ],
+  "NO_EMERGENCY": [
+   {
+    "en": "the input switched, but no emergency stop came in time",
+    "de": "der Eingang hat geschaltet, aber der Notaus kam nicht rechtzeitig"
+   }
+  ],
+  "STOPPED_EARLY": [
+   {
+    "en": "a short trigger brought the emergency stop already",
+    "de": "schon ein kurzes Auslösen brachte den Notaus"
+   }
+  ],
+  "WRONG_SIGN": [
+   {
+    "en": "the motion sensor reported the move the other way round",
+    "de": "der Lagesensor meldete die Bewegung andersherum"
+   }
+  ],
+  "LIMIT": [
+   {
+    "en": "a value is out of its bounds",
+    "de": "ein Wert liegt außerhalb seiner Grenzen"
+   }
+  ],
+  "NO_DATA": [
+   {
+    "en": "no data from the inputs of the board",
+    "when": {
+     "source": "hw/inputs"
+    },
+    "de": "keine Daten von den Eingängen der Platine"
+   },
+   {
+    "en": "no link counts from the driver of the board",
+    "when": {
+     "source": "hw/link_stats"
+    },
+    "de": "keine Verbindungszählung vom Treiber der Platine"
+   },
+   {
+    "en": "the mower didn't report its firmware after the restart",
+    "when": {
+     "source": "hw/capabilities"
+    },
+    "de": "der Mäher hat nach dem Neustart seine Firmware nicht gemeldet"
+   },
+   {
+    "en": "no data from board, motion sensor or GPS",
+    "de": "keine Daten von Platine, Lagesensor oder GPS"
+   }
+  ],
+  "INPUT_ACTIVE": [
+   {
+    "en": "the input is still switched, let go of it first",
+    "de": "der Eingang ist noch ausgelöst, erst loslassen"
+   }
+  ],
+  "LINE_SILENT": [
+   {
+    "en": "line {lines} did not switch with any action",
+    "when": {
+     "lines": {
+      "present": true
+     }
+    },
+    "de": "Leitung {lines} hat bei keiner Aktion geschaltet"
+   },
+   {
+    "en": "a line of this input did not switch",
+    "de": "eine Leitung dieses Eingangs hat nicht geschaltet"
+   }
+  ],
+  "NO_LINE": [
+   {
+    "en": "none of the lines watched changed",
+    "de": "keine der beobachteten Leitungen hat sich geändert"
+   }
+  ],
+  "AMBIGUOUS": [
+   {
+    "en": "more than one line changed at once ({lines})",
+    "when": {
+     "lines": {
+      "present": true
+     }
+    },
+    "de": "mehr als eine Leitung hat gleichzeitig geschaltet ({lines})"
+   },
+   {
+    "en": "more than one line changed at once",
+    "de": "mehr als eine Leitung hat gleichzeitig geschaltet"
+   }
+  ],
+  "FLUTTER": [
+   {
+    "en": "line {lines} changed while nothing was touched",
+    "when": {
+     "lines": {
+      "present": true
+     }
+    },
+    "de": "Leitung {lines} hat geschaltet, ohne dass etwas berührt wurde"
+   },
+   {
+    "en": "a line changed while nothing was touched",
+    "de": "eine Leitung hat geschaltet, ohne dass etwas berührt wurde"
+   }
+  ],
+  "NOT_APPLIED": [
+   {
+    "en": "the mower does not use what the step wrote, {key} is set by hand in the device file",
+    "when": {
+     "key": {
+      "present": true
+     }
+    },
+    "de": "der Mäher nutzt nicht, was der Schritt eingetragen hat, {key} ist in der Gerätedatei von Hand gesetzt"
+   },
+   {
+    "en": "the drivers are still off after the restart",
+    "when": {
+     "check": "hardware"
+    },
+    "de": "die Treiber laufen nach dem Neustart noch nicht"
+   },
+   {
+    "en": "the mower doesn't use the release after the restart",
+    "when": {
+     "check": "firmware"
+    },
+    "de": "der Mäher nutzt die Freigabe nach dem Neustart nicht"
+   },
+   {
+    "en": "the mower does not use what the step wrote after the restart",
+    "de": "der Mäher nutzt nach dem Neustart nicht, was der Schritt eingetragen hat"
+   }
+  ],
+  "RESTART_FAILED": [
+   {
+    "en": "MowBite OS was not back within {limit:0} s",
+    "when": {
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "MowBite OS war nicht innerhalb von {limit:0} s zurück"
+   },
+   {
+    "en": "MowBite OS was not back in time",
+    "de": "MowBite OS war nicht rechtzeitig zurück"
+   }
+  ],
+  "CONFIRM_MISSING": [
+   {
+    "en": "not every point is confirmed",
+    "de": "nicht alle Punkte bestätigt"
+   }
+  ],
+  "INVALID_VALUE": [
+   {
+    "en": "the value doesn't fit this step",
+    "de": "der Wert passt nicht zu diesem Schritt"
+   }
+  ],
+  "LOCKED": [
+   {
+    "en": "another step has to pass first",
+    "de": "erst muss ein anderer Schritt bestanden sein"
+   }
+  ],
+  "NOT_SKIPPABLE": [
+   {
+    "en": "this step can't be skipped",
+    "de": "dieser Schritt lässt sich nicht überspringen"
+   }
+  ],
+  "UNKNOWN_STEP": [
+   {
+    "en": "the mower has no such step",
+    "de": "der Mäher kennt diesen Schritt nicht"
+   }
+  ],
+  "PLATFORM_FIXED": [
+   {
+    "en": "the installation sets which mower this is",
+    "de": "die Installation legt fest, welcher Mäher das ist"
+   }
+  ],
+  "UNKNOWN_PLATFORM": [
+   {
+    "en": "this version of MowBite OS doesn't know the mower",
+    "de": "diese Version von MowBite OS kennt den Mäher nicht"
+   }
+  ],
+  "VERSION": [
+   {
+    "en": "the setup changed in the meantime, try again",
+    "de": "die Einrichtung hat sich inzwischen geändert, noch einmal versuchen"
+   }
+  ],
+  "PORT_UNKNOWN": [
+   {
+    "en": "the mower has no such port, reload the list",
+    "de": "diesen Anschluss gibt es am Mäher nicht, die Liste neu laden"
+   }
+  ],
+  "PORT_IN_USE": [
+   {
+    "en": "{node} uses the port",
+    "when": {
+     "node": {
+      "present": true
+     }
+    },
+    "de": "{node} nutzt den Anschluss"
+   },
+   {
+    "en": "{by} uses the port",
+    "when": {
+     "by": {
+      "present": true
+     }
+    },
+    "de": "{by} nutzt den Anschluss"
+   },
+   {
+    "en": "a driver or another program uses the port",
+    "de": "ein Treiber oder ein anderes Programm nutzt den Anschluss"
+   }
+  ],
+  "PORT_NOT_OPENED": [
+   {
+    "en": "the port couldn't be opened ({error})",
+    "when": {
+     "error": {
+      "present": true
+     }
+    },
+    "de": "der Anschluss ließ sich nicht öffnen ({error})"
+   },
+   {
+    "en": "the port couldn't be opened",
+    "de": "der Anschluss ließ sich nicht öffnen"
+   }
+  ],
+  "LISTENING": [
+   {
+    "en": "another port is being listened to, wait for its result",
+    "de": "an einem anderen Anschluss wird schon mitgehört, auf das Ergebnis warten"
+   }
+  ],
+  "WRONG_METHOD": [
+   {
+    "en": "this step is done another way",
+    "de": "dieser Schritt geht anders"
+   }
+  ],
+  "NOT_OFFERED": [
+   {
+    "en": "the board of this mower doesn't offer this check",
+    "de": "die Platine dieses Mähers bietet diese Prüfung nicht an"
+   }
+  ],
+  "RESTARTS_LOW": [
+   {
+    "en": "the driver restarted several times lately, restart MowBite OS first",
+    "de": "der Treiber ist zuletzt mehrmals neu gestartet, erst MowBite OS neu starten"
+   }
+  ],
+  "SAFETY_INPUTS": [
+   {
+    "en": "STOP button, lifting and bumper have to pass standing first",
+    "de": "erst müssen STOP-Taste, Anheben und Stoßfänger im Stand bestanden sein"
+   }
+  ],
+  "BLADE_NOT_ALLOWED": [
+   {
+    "en": "the driver doesn't let the blade turn ({key} is false)",
+    "when": {
+     "key": {
+      "present": true
+     }
+    },
+    "de": "der Treiber lässt das Messer nicht drehen ({key} steht auf false)"
+   },
+   {
+    "en": "the driver doesn't let the blade turn",
+    "de": "der Treiber lässt das Messer nicht drehen"
+   }
+  ],
+  "SAFETY_AIR": [
+   {
+    "en": "the steps with the mower jacked up have to pass first",
+    "de": "erst müssen die Schritte mit aufgebocktem Mäher bestanden sein"
+   }
+  ],
+  "SAFETY_STEPS": [
+   {
+    "en": "every safety check has to pass first, skipped ones don't count",
+    "de": "erst muss jede Sicherheitsprüfung bestanden sein, übersprungene zählen nicht"
+   }
+  ],
+  "NO_STANDSTILL": [
+   {
+    "en": "the mower didn't come to a standstill after the stop",
+    "de": "der Mäher kam nach dem Stopp nicht zum Stillstand"
+   }
+  ],
+  "DRIVER_REFUSED": [
+   {
+    "en": "the board refused the check, the mower charges or the blade runs",
+    "de": "die Platine hat die Prüfung abgelehnt, der Mäher lädt oder das Messer läuft"
+   }
+  ],
+  "LOGIC_REFUSED": [
+   {
+    "en": "the mower didn't take the step: it is on its way, charges or has an emergency stop",
+    "de": "der Mäher hat den Schritt nicht angenommen: er ist unterwegs, lädt oder steht im Notaus"
+   }
+  ],
+  "NOT_DONE": [
+   {
+    "en": "the action wasn't done, the check doesn't count",
+    "de": "der Handgriff wurde nicht gemacht, die Prüfung zählt nicht"
+   }
+  ],
+  "OUTDATED": [
+   {
+    "en": "a new calibration drive ran or its values were changed since",
+    "when": {
+     "step": "calibration"
+    },
+    "de": "seitdem lief eine neue Kalibrierfahrt oder ihre Werte wurden geändert"
+   },
+   {
+    "en": "what the step checked no longer holds",
+    "de": "was der Schritt geprüft hat, gilt nicht mehr"
+   }
+  ],
+  "NOT_RELEASED": [
+   {
+    "en": "the emergency stop of the step couldn't be released",
+    "de": "der Notaus des Schritts ließ sich nicht aufheben"
+   }
+  ],
+  "NO_START": [
+   {
+    "en": "the wheels or the blade didn't turn on the command",
+    "de": "Räder oder Messer haben sich auf den Befehl nicht gedreht"
+   }
+  ],
+  "NO_RESTART": [
+   {
+    "en": "after the release the wheels didn't turn again",
+    "de": "nach der Freigabe haben sich die Räder nicht wieder gedreht"
+   }
+  ],
+  "NO_RETURN": [
+   {
+    "en": "the driver of the board wasn't back within {limit:0} s",
+    "when": {
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "der Treiber der Platine war nicht innerhalb von {limit:0} s zurück"
+   },
+   {
+    "en": "the driver of the board wasn't back in time",
+    "de": "der Treiber der Platine war nicht rechtzeitig zurück"
+   }
+  ],
+  "RELEASED": [
+   {
+    "en": "the app stopped following the step, the mower stopped",
+    "de": "die App hat den Schritt nicht mehr begleitet, der Mäher hat angehalten"
+   }
+  ],
+  "STARTED_AGAIN": [
+   {
+    "en": "a wheel or the blade turned while it had to stand",
+    "de": "ein Rad oder das Messer hat sich gedreht, obwohl es stehen musste"
+   }
+  ],
+  "WRONG_DIRECTION": [
+   {
+    "en": "a wheel turned the other way round than asked",
+    "de": "ein Rad hat sich anders herum gedreht als verlangt"
+   }
+  ],
+  "WRONG_WHEEL": [
+   {
+    "en": "another wheel than the right one turned, the motors are swapped",
+    "de": "es hat sich ein anderes Rad gedreht als das rechte, die Motoren sind vertauscht"
+   }
+  ],
+  "NOT_OPENED": [
+   {
+    "en": "the driver didn't let the measurement run or ended it",
+    "de": "der Treiber hat die Messung nicht zugelassen oder beendet"
+   }
+  ],
+  "RUN_AGAIN": [
+   {
+    "en": "the run passed, {passed} of {needed} in a row so far",
+    "when": {
+     "needed": {
+      "present": true
+     }
+    },
+    "de": "Lauf bestanden, bisher {passed} von {needed} in Folge"
+   },
+   {
+    "en": "the run passed, another one in a row has to pass",
+    "de": "Lauf bestanden, es muss noch einer in Folge bestehen"
+   }
+  ],
+  "FIRMWARE_CHANGED": [
+   {
+    "en": "the firmware changed during the run, it doesn't count",
+    "de": "die Firmware hat sich während des Laufs geändert, er zählt nicht"
+   }
+  ],
+  "FIRMWARE_OLDER": [
+   {
+    "en": "a board's firmware is older than every known one, update it with the vendor first",
+    "de": "die Firmware einer Platine ist älter als jede bekannte, erst über den Hersteller aktualisieren"
+   }
+  ],
+  "NO_DEVICE_ID": [
+   {
+    "en": "the mower can't tell itself apart, the measurement isn't possible on it",
+    "de": "der Mäher kann sich nicht eindeutig erkennen, die Messung ist auf ihm nicht möglich"
+   }
   ]
  },
- "wrappers": {
-  "RING_": {
-   "unless": {
-    "action": "stop_recording"
-   },
-   "en": "the line can't be closed: {text}",
-   "de": "die Linie lässt sich nicht schließen: {text}"
+ "wrappers": {},
+ "not_driven": {
+  "MANUAL_POINT": {
+   "en": "points set by hand",
+   "de": "Punkte von Hand"
+  },
+  "NO_HEADING": {
+   "en": "heading unknown",
+   "de": "Richtung unbekannt"
+  },
+  "INTERRUPTED": {
+   "en": "recording interrupted",
+   "de": "Aufnahme unterbrochen"
+  },
+  "REVERSED": {
+   "en": "reversed",
+   "de": "rückwärts gefahren"
+  },
+  "CLOSING": {
+   "en": "start not driven over",
+   "de": "Anfang nicht überfahren"
+  },
+  "GAP": {
+   "en": "gap in the line",
+   "de": "Lücke in der Linie"
+  },
+  "DIRECTION": {
+   "en": "not along the heading",
+   "de": "nicht in Fahrtrichtung"
+  },
+  "SHARP_TURN": {
+   "en": "turn too sharp",
+   "de": "zu spitze Kehre"
   }
  },
  "emergency_bits": {
@@ -1017,7 +4003,18 @@
   "9": "COLLISION_MULTIPLE",
   "10": "MOWER_RPM_TIMEOUT",
   "11": "MOWER_RPM_LIMIT",
-  "12": "FIRMWARE_INCOMPATIBLE"
+  "12": "FIRMWARE_INCOMPATIBLE",
+  "13": "TILT",
+  "14": "FENCE",
+  "15": "STUCK",
+  "16": "IMU_TIMEOUT",
+  "17": "MOWER_NOT_STOPPED",
+  "18": "WHEEL_RUNAWAY",
+  "19": "FOREIGN_HOST",
+  "20": "DRIVER_STALL",
+  "21": "UNEXPECTED_RESTART",
+  "22": "INPUTS_LEARNING",
+  "23": "BOARD_NOT_HEARD"
  },
  "emergency_text": {
   "STOP": {
@@ -1045,12 +4042,12 @@
    "de": "Sensoren antworten nicht"
   },
   "TIMEOUT_HIGH_LEVEL": {
-   "en": "no contact with OpenMower",
-   "de": "keine Verbindung zu OpenMower"
+   "en": "no contact with the mower's software",
+   "de": "keine Verbindung zur Software des Mähers"
   },
   "HIGH_LEVEL": {
-   "en": "stopped by OpenMower",
-   "de": "von OpenMower ausgelöst"
+   "en": "stopped by the mower's software",
+   "de": "von der Software des Mähers ausgelöst"
   },
   "SERVICE_NOT_READY": {
    "en": "firmware still starting",
@@ -1061,12 +4058,60 @@
    "de": "Mähmotor kam nicht auf Drehzahl"
   },
   "MOWER_RPM_LIMIT": {
-   "en": "mow motor too fast",
-   "de": "Mähmotor zu schnell"
+   "en": "mow motor outside its speed limits",
+   "de": "Mähmotor außerhalb seiner Drehzahlgrenzen"
   },
   "FIRMWARE_INCOMPATIBLE": {
-   "en": "firmware doesn't fit OpenMower",
-   "de": "Firmware passt nicht zu OpenMower"
+   "en": "firmware doesn't fit the mower's software",
+   "de": "Firmware passt nicht zur Software des Mähers"
+  },
+  "TILT": {
+   "en": "tilted too far",
+   "de": "zu stark geneigt"
+  },
+  "FENCE": {
+   "en": "outside the area it may drive in",
+   "de": "außerhalb des befahrbaren Bereichs"
+  },
+  "STUCK": {
+   "en": "wheels turning, but it doesn't move",
+   "de": "Räder drehen, aber er bewegt sich nicht"
+  },
+  "IMU_TIMEOUT": {
+   "en": "no data from the IMU",
+   "de": "keine Daten von der IMU"
+  },
+  "MOWER_NOT_STOPPED": {
+   "en": "blade didn't stop",
+   "de": "Messer hielt nicht an"
+  },
+  "WHEEL_RUNAWAY": {
+   "en": "wheel turning against the command",
+   "de": "Rad dreht gegen den Befehl"
+  },
+  "FOREIGN_HOST": {
+   "en": "another computer is talking to the board",
+   "de": "ein anderer Rechner spricht mit der Platine"
+  },
+  "DRIVER_STALL": {
+   "en": "hardware driver hung",
+   "de": "Hardware-Treiber hing"
+  },
+  "UNEXPECTED_RESTART": {
+   "en": "unexpected restart",
+   "de": "unerwarteter Neustart"
+  },
+  "INPUTS_LEARNING": {
+   "en": "assigning its inputs",
+   "de": "ordnet seine Eingänge zu"
+  },
+  "BOARD_NOT_HEARD": {
+   "en": "board not answering",
+   "de": "Platine meldet sich nicht"
+  },
+  "UNKNOWN": {
+   "en": "unknown reason",
+   "de": "unbekannter Grund"
   }
  },
  "emergency_hide": [
@@ -1086,6 +4131,10 @@
   "emergency_code": {
    "en": "Emergency stop (code {n})",
    "de": "Notaus (Code {n})"
+  },
+  "emergency_bit": {
+   "en": "bit {n}",
+   "de": "Bit {n}"
   }
  }
 }

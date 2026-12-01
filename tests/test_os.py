@@ -199,22 +199,31 @@ def test_an_area_skipped_because_it_cant_be_planned() -> None:
     assert kind == "area_skipped"
     assert attributes == {
         "severity": "warning",
-        "message": "Area \"Back\" skipped: the mower's body would stick out past its edges",
-        "reason": "body_out",
+        "message": "Area \"Back\" skipped: on its plan the mower would stick out past the area's edges",
+        "reason": "BODY_OUT",
+        "area_id": "back",
         "area_name": "Back",
     }
     assert interpret({**skipped, "reason": "NO_PLAN"}, "MOWING", de)[1]["message"] == (
-        "Fläche „Back“ übersprungen: der Planer kann sie nicht planen"
+        "Fläche „Back“ übersprungen: der Planer kann für diese Fläche keinen Plan erstellen"
     )
     assert interpret({"type": "AREA_SKIPPED", "reason": "START_UNREACHABLE"}, "MOWING", en)[1] == {
         "severity": "warning",
-        "message": "Area skipped: the mower can't get to where its plan starts",
-        "reason": "start_unreachable",
+        "message": "Area skipped: no part of the plan can be reached from the mower",
+        "reason": "START_UNREACHABLE",
     }
     # skipped by hand or by the schedule is no problem
-    for reason in ("MANUAL", "SCHEDULE", None):
+    for reason, why in (("MANUAL", ""), ("SCHEDULE", ": the schedule")):
         attributes = interpret({**skipped, "reason": reason}, "MOWING", en)[1]
-        assert attributes == {"severity": "info", "message": 'Area "Back" skipped', "area_name": "Back"}
+        assert attributes == {
+            "severity": "info",
+            "message": f'Area "Back" skipped{why}',
+            "reason": reason,
+            "area_id": "back",
+            "area_name": "Back",
+        }
+    attributes = interpret(skipped, "MOWING", en)[1]
+    assert attributes == {"severity": "info", "message": 'Area "Back" skipped', "area_name": "Back"}
     assert interpret({"type": "AREA_SKIPPED"}, "MOWING", en)[1] == {"severity": "info", "message": "Area skipped"}
 
 

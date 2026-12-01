@@ -300,9 +300,9 @@ async def test_emergency_stop_with_its_reason(hass: HomeAssistant, mower: Mower)
     await hass.async_block_till_done()
     assert fired == ["emergency"]
     state = hass.states.get("event.openmower_events")
-    assert state.attributes["message"] == "Emergency stop (code 4)"
-    assert state.attributes["reason"] == "4"
-    assert hass.states.get("sensor.openmower_last_problem").state == "Emergency stop (code 4)"
+    assert state.attributes["message"] == "Emergency stop: stop button"
+    assert state.attributes["reason"] == 4
+    assert hass.states.get("sensor.openmower_last_problem").state == "Emergency stop: stop button"
 
 
 async def test_emergency_stop_on_before_home_assistant(hass: HomeAssistant, entry: MockConfigEntry) -> None:

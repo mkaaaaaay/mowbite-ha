@@ -249,10 +249,15 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             return fire("area_started", SEVERITY_INFO, message, area_name=area)
         case "AREA_SKIPPED":
             area = event.get("area_name") if isinstance(event.get("area_name"), str) else None
-            if reason:
-                return told("area_skipped", "area_skipped", SEVERITY_INFO, area_name=area)
-            skipped = texts("area_skipped_named", area=area) if area else texts("area_skipped")
-            return fire("area_skipped", SEVERITY_INFO, skipped, area_name=area)
+            plain = texts("area_skipped")
+            skipped = texts("area_skipped_named", area=area) if area else plain
+            if not reason:
+                return fire("area_skipped", SEVERITY_INFO, skipped, area_name=area)
+            # MowBite OS says why, the area's name goes where the app's words start the same
+            event_type, attributes = told("area_skipped", "area_skipped", SEVERITY_INFO, area_name=area)
+            if attributes["message"].startswith(plain):
+                attributes["message"] = skipped + attributes["message"][len(plain) :]
+            return event_type, attributes
         case "STATE":
             if event.get("state") == "PAUSED" and reason:
                 return told("paused", "paused", SEVERITY_INFO if reason == "MANUAL" else SEVERITY_WARNING)

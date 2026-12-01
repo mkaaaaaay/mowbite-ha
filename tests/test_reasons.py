@@ -188,7 +188,7 @@ def test_the_bundled_file() -> None:
     )
     ring = refused(reason="RING_FEW_POINTS", limit=3, points=2)
     assert r.describe(ring, "en")[0] == (
-        "Mowing not started: the line can't be closed: a line needs at least 3 points, it has 2"
+        "Mowing not started: a line needs at least 3 points, it has 2"
     )
     assert r.describe({**ring, "action": "stop_recording"}, "en")[0].endswith(
         ": a line needs at least 3 points, it has 2"
@@ -213,7 +213,9 @@ def test_the_bundled_file() -> None:
     # the emergency stop's bits, what to leave out from the file
     assert r.emergency_text(5, "de") == "Stopptaste"
     assert r.emergency_text(1 + 8 + 16, "en") == "lifted (several sensors)"
-    assert r.describe({"type": "EMERGENCY", "emergency": True, "reason": 1 << 14}, "de")[0] == "Notaus (Code 16384)"
+    assert r.describe({"type": "EMERGENCY", "emergency": True, "reason": 1 << 30}, "de")[0] == (
+        "Notaus (Code 1073741824)"
+    )
 
 
 def test_interpret_with_the_bundled_file() -> None:
@@ -226,7 +228,7 @@ def test_interpret_with_the_bundled_file() -> None:
         {"severity": "error", "message": "Abdocken fehlgeschlagen (kein GPS-Fix)", "reason": "no_gps"},
     )
     skipped = {"type": "AREA_SKIPPED", "reason": "MANUAL", "area_name": "Vorgarten"}
-    assert interpret(skipped, "MOWING", texts)[1]["message"] == "Fläche übersprungen"
+    assert interpret(skipped, "MOWING", texts)[1]["message"] == "Fläche „Vorgarten“ übersprungen"
 
 
 async def test_emergency_stop_with_its_reasons(hass: HomeAssistant, mower: Mower) -> None:
@@ -244,7 +246,7 @@ async def test_emergency_stop_with_its_reasons(hass: HomeAssistant, mower: Mower
     assert state.attributes["reason"] == 9
     send(mower, "robot_state/json", {**ROBOT_STATE, "emergency": 0})
     await hass.async_block_till_done()
-    assert mower.emergency_bits is None
+    assert mower.emergency_event is None
 
 
 async def test_emergency_reason_in_robot_state(hass: HomeAssistant, mower: Mower) -> None:
