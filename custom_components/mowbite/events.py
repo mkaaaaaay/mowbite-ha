@@ -48,8 +48,6 @@ HOME_HOT = "hot"
 HOME_RAIN = "rain"
 HOME_OTHER = "other"
 
-# MowBite OS skips an area its planner can't plan (the planner's own codes) and mows on: a warning, with why
-
 _NUMBER = re.compile(r"-?\d+(\.\d+)?")
 
 TEXTS: dict[str, dict[str, str]] = {
@@ -180,7 +178,7 @@ class Texts:
         key = f"reason_{reason}"
         if key in TEXTS["en"]:
             return self(key)
-        return reason.replace("_", " ").lower()
+        return readable(reason)
 
 
 class EventReader:
@@ -224,14 +222,14 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
         attrs.update({k: v for k, v in extra.items() if v is not None})
         return event_type, attrs
 
-    def told(event_type: str, head: str, severity: str, **extra: Any) -> tuple[str, dict[str, Any]]:
+    def told(event_type: str, severity: str, **extra: Any) -> tuple[str, dict[str, Any]]:
         """An event of MowBite OS with a fixed reason: in words as the app says it, how bad as the event says"""
         found = texts.reasons.describe(event, texts.lang)
         if found is not None:
             message, said = found
         else:
             # without reasons.json: the head, and the event's english message for the reason
-            message, said = texts(head), None
+            message, said = texts(event_type), None
             why = event.get("message") if isinstance(event.get("message"), str) else None
             if reason and reason != "MANUAL":
                 message = f"{message}: {why or readable(reason)}"
@@ -254,18 +252,18 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             if not reason:
                 return fire("area_skipped", SEVERITY_INFO, skipped, area_name=area)
             # MowBite OS says why, the area's name goes where the app's words start the same
-            event_type, attributes = told("area_skipped", "area_skipped", SEVERITY_INFO, area_name=area)
+            event_type, attributes = told("area_skipped", SEVERITY_INFO, area_name=area)
             if attributes["message"].startswith(plain):
                 attributes["message"] = skipped + attributes["message"][len(plain) :]
             return event_type, attributes
         case "STATE":
             if event.get("state") == "PAUSED" and reason:
-                return told("paused", "paused", SEVERITY_INFO if reason == "MANUAL" else SEVERITY_WARNING)
+                return told("paused", SEVERITY_INFO if reason == "MANUAL" else SEVERITY_WARNING)
             return None
         case "MOWING_REFUSED":
-            return told("mowing_refused", "mowing_refused", SEVERITY_WARNING)
+            return told("mowing_refused", SEVERITY_WARNING)
         case "POSITION_JUMP":
-            return told("position_jump", "position_jump", SEVERITY_WARNING)
+            return told("position_jump", SEVERITY_WARNING)
         case "DOCKING":
             why = home_reason(reason)
             value = _number(reason)

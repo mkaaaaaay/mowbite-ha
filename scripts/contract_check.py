@@ -588,7 +588,7 @@ def _event_problems(kind: str, event: dict[str, Any], on_os: bool) -> tuple[list
     missing: list[str] = []
     different: list[str] = []
     if on_os:
-        if event.get("severity") not in ("info", "warning", "error"):
+        if event.get("severity") not in reasons_module.SEVERITIES:
             (different if "severity" in event else missing).append("severity")
         if event.get("resume") not in RESUMES:
             (different if "resume" in event else missing).append("resume")

@@ -96,7 +96,6 @@ class Reasons:
     def __init__(self, data: Any = None) -> None:
         if not isinstance(data, dict) or data.get("schema") != SCHEMA:
             data = {}
-        self.version: str | None = data.get("version") if isinstance(data.get("version"), str) else None
         self._events: dict[str, Any] = data.get("events") if isinstance(data.get("events"), dict) else {}
         self._reasons: dict[str, Any] = data.get("reasons") if isinstance(data.get("reasons"), dict) else {}
         self._wrappers: dict[str, Any] = data.get("wrappers") if isinstance(data.get("wrappers"), dict) else {}
@@ -128,9 +127,6 @@ class Reasons:
         if not reasons:
             _LOGGER.warning("%s has schema %s, %s is read here", path.name, data.get("schema"), SCHEMA)
         return reasons
-
-    def knows(self, event_type: str) -> bool:
-        return isinstance(self._events.get(event_type), dict)
 
     @staticmethod
     def _text(variant: dict[str, Any], lang: str) -> str | None:
