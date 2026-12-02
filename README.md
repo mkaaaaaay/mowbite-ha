@@ -22,6 +22,7 @@
   <a href="#the-card"><b>The card</b></a> ·
   <a href="#notifications"><b>Notifications</b></a> ·
   <a href="#troubleshooting"><b>Troubleshooting</b></a> ·
+  <a href="https://mowbite.com/home-assistant/"><b>Website</b></a> ·
   <a href="https://discord.gg/VpPFRx9Ce4"><b>Discord</b></a>
 </p>
 
@@ -46,8 +47,8 @@ colours, icons and garden pictures from it, and more entities come (schedule, st
 > or the MowBite Planner come once the mower first provides the data. See [Which mower](#which-mower).
 
 MowBite for Home Assistant is a community project and not affiliated with OpenMower, Airseekers, YardForce or Home
-Assistant. Questions, test
-reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
+Assistant. Questions, test reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4). The integration
+and the card are also shown on [mowbite.com](https://mowbite.com/home-assistant/).
 
 ## Contents
 
