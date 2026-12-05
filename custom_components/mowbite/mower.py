@@ -445,6 +445,14 @@ class Mower:
         finally:
             self._rpc.pop(request_id, None)
 
+    async def async_ask(self, method: str, params: Any = None, timeout: float = RPC_TIMEOUT) -> Any:
+        """async_rpc for what's asked in the background: None when the mower doesn't answer, logged."""
+        try:
+            return await self.async_rpc(method, params, timeout)
+        except (RpcError, CannotConnect, TimeoutError, aiomqtt.MqttError) as err:
+            _LOGGER.debug("%s didn't answer %s: %s", self.host, method, err)
+            return None
+
     def _seed(self, job_id: str) -> None:
         """The track of a job that was running before Home Assistant came, once per job (OpenMower 1.3 and newer)."""
         self._seeded = job_id

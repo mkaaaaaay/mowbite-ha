@@ -265,8 +265,10 @@ class Planning:
     def has(self, method: str) -> bool:
         return self.methods is not None and method in self.methods
 
-    def add_hello_listener(self, listener: Callable[[], None]) -> None:
+    def add_hello_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Called each time the mower told what it offers."""
         self._hello_listeners.append(listener)
+        return lambda: self._hello_listeners.remove(listener)
 
     @property
     def os(self) -> bool:
@@ -493,11 +495,7 @@ class Planning:
 
     async def _rpc(self, method: str, params: Any = None, timeout: float = 20) -> Any:
         """None when the mower doesn't answer, logged, it's asked again on the next change."""
-        try:
-            return await self._mower.async_rpc(method, params, timeout)
-        except (RpcError, CannotConnect, TimeoutError, aiomqtt.MqttError) as err:
-            _LOGGER.debug("%s didn't answer %s: %s", self._mower.host, method, err)
-            return None
+        return await self._mower.async_ask(method, params, timeout)
 
     @callback
     def _hello(self) -> None:

@@ -14,6 +14,10 @@ from .const import DOMAIN
 from .mower import KEY_STATE, Mower
 
 
+def unique_id(entry: MowbiteConfigEntry, key: str) -> str:
+    return f"{entry.entry_id}_{key}"
+
+
 class MowbiteEntity(Entity):
     """One thing on the mower, updated whenever the mower says something about it."""
 
@@ -25,7 +29,7 @@ class MowbiteEntity(Entity):
     def __init__(self, entry: MowbiteConfigEntry, key: str) -> None:
         self.mower: Mower = entry.runtime_data.mower
         self.snooze = entry.runtime_data.snooze
-        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_unique_id = unique_id(entry, key)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
