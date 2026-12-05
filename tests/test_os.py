@@ -33,6 +33,7 @@ from custom_components.mowbite.events import Texts, interpret
 from custom_components.mowbite.mower import Mower, RpcError
 
 from .conftest import ROBOT_STATE, app_status, send
+from .test_init import _fired
 from .test_planning import PLANNER_ANSWERS, FakeRpc, setup_mower
 
 MOWER = "lawn_mower.openmower"
@@ -428,3 +429,45 @@ async def test_the_os_doesnt_take_a_change(hass: HomeAssistant, entry: MockConfi
         )
     assert err.value.translation_key == "app_refused"
     assert hass.states.get("number.openmower_start_from_battery_level").state == "60"
+
+
+def sight(**fields: object) -> dict[str, object]:
+    return {"id": "s1", "t": 1.0, "type": "OBSTACLE_SIGHT", "severity": "info", "resume": "auto", "source": "stereo", **fields}
+
+
+async def test_obstacle_sight_sensor_comes_with_the_mower_listing_it(hass: HomeAssistant, mower: Mower) -> None:
+    assert hass.states.get("sensor.openmower_obstacle_detection") is None
+    send(mower, "sensor_infos/json", [{"sensor_id": "os_obstacle_sight", "sensor_name": "Obstacle sight"}])
+    send(mower, "sensors/os_obstacle_sight/data", "TOO_DARK")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.openmower_obstacle_detection").state == "too_dark"
+    send(mower, "sensors/os_obstacle_sight/data", "ok")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.openmower_obstacle_detection").state == "ok"
+    # a reason this integration doesn't know yet
+    send(mower, "sensors/os_obstacle_sight/data", "FOGGED")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.openmower_obstacle_detection").state == "unknown"
+
+
+def test_obstacle_sight_events() -> None:
+    texts = Texts("en")
+    lost = interpret(sight(ok=False, reason="TOO_DARK"), "MOWING", texts)
+    assert lost[0] == "obstacle_sight"
+    assert lost[1]["severity"] == "info"
+    assert lost[1]["message"] == "Obstacle detection can't see: too dark to see"
+    back = interpret(sight(ok=True), "MOWING", texts)
+    assert (back[0], back[1]["message"]) == ("obstacle_sight", "Obstacle detection sees again")
+    start = interpret(sight(ok=False, reason="COVERED", at_start=True, severity="warning"), "UNDOCKING", texts)
+    assert start[0] == "started_without_sight"
+    assert start[1]["severity"] == "warning"
+    assert start[1]["message"] == "Mowing started while obstacle detection can't see: the lens is covered or dirty"
+    assert start[1]["source"] == "stereo"
+
+
+async def test_started_without_sight_fires(hass: HomeAssistant, mower: Mower) -> None:
+    fired = _fired(hass)
+    send(mower, "events/json", sight(ok=False, reason="NO_SIGNAL", at_start=True, severity="warning"))
+    await hass.async_block_till_done()
+    assert fired == ["started_without_sight"]
+    assert hass.states.get("event.openmower_events").attributes["reason"] == "NO_SIGNAL"

@@ -35,6 +35,9 @@ EVENT_TYPES = [
     "mowing_refused",
     "paused",
     "position_jump",
+    # MowBite OS: its obstacle detection stopped seeing or sees again, and a job that started without it seeing
+    "obstacle_sight",
+    "started_without_sight",
 ]
 
 # what an event of MowBite OS carries around its reason, the rest of its fields are the reason's numbers
@@ -86,6 +89,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "mowing_refused": "Mowing not started",
         "paused": "Paused",
         "position_jump": "Position jumped",
+        "obstacle_sight": "Obstacle detection can't see",
+        "obstacle_sight_back": "Obstacle detection sees again",
+        "started_without_sight": "Mowing started while obstacle detection can't see",
         "reason_path_failed": "couldn't follow the path",
         "reason_approach_failed": "approach failed",
         "reason_dock_failed": "no contact with the charger",
@@ -128,6 +134,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "mowing_refused": "Mähen nicht gestartet",
         "paused": "Pausiert",
         "position_jump": "Position gesprungen",
+        "obstacle_sight": "Hinderniserkennung sieht nichts",
+        "obstacle_sight_back": "Hinderniserkennung sieht wieder",
+        "started_without_sight": "Mähen gestartet, die Hinderniserkennung sieht nichts",
         "reason_path_failed": "konnte dem Weg nicht folgen",
         "reason_approach_failed": "Anfahrt fehlgeschlagen",
         "reason_dock_failed": "kein Kontakt zur Ladestation",
@@ -222,14 +231,14 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
         attrs.update({k: v for k, v in extra.items() if v is not None})
         return event_type, attrs
 
-    def told(event_type: str, severity: str, **extra: Any) -> tuple[str, dict[str, Any]]:
+    def told(event_type: str, severity: str, head: str | None = None, **extra: Any) -> tuple[str, dict[str, Any]]:
         """An event of MowBite OS with a fixed reason: in words as the app says it, how bad as the event says"""
         found = texts.reasons.describe(event, texts.lang)
         if found is not None:
             message, said = found
         else:
             # without reasons.json: the head, and the event's english message for the reason
-            message, said = texts(event_type), None
+            message, said = texts(head or event_type), None
             why = event.get("message") if isinstance(event.get("message"), str) else None
             if reason and reason != "MANUAL":
                 message = f"{message}: {why or readable(reason)}"
@@ -264,6 +273,10 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             return told("mowing_refused", SEVERITY_WARNING)
         case "POSITION_JUMP":
             return told("position_jump", SEVERITY_WARNING)
+        case "OBSTACLE_SIGHT":
+            if event.get("at_start") is True and event.get("ok") is not True:
+                return told("started_without_sight", SEVERITY_WARNING)
+            return told("obstacle_sight", SEVERITY_INFO, "obstacle_sight_back" if event.get("ok") is True else None)
         case "DOCKING":
             why = home_reason(reason)
             value = _number(reason)

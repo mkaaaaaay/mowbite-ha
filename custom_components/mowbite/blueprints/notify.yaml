@@ -29,6 +29,7 @@ blueprint:
         - navigation_error
         - mow_motor_spinup_failed
         - mowing_refused
+        - started_without_sight
         - job_complete
       selector:
         select:
@@ -50,6 +51,10 @@ blueprint:
               value: paused
             - label: Position jumped (MowBite OS)
               value: position_jump
+            - label: Mowing started while obstacle detection can't see (MowBite OS)
+              value: started_without_sight
+            - label: Obstacle detection stopped seeing or sees again (MowBite OS)
+              value: obstacle_sight
             - label: GPS lost while mowing
               value: gps_lost
             - label: Docking retry

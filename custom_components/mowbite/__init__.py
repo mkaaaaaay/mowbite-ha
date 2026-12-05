@@ -25,7 +25,7 @@ from homeassistant.util import dt as dt_util
 from . import reasons, websocket
 from .app import AppSettings, AppStatus, shown_url
 from .const import CONF_APP_URL, CONF_MAP, CONF_PREFIX, CONF_SIZES, DOMAIN
-from .features import ACTION, APP, DATUM, RPC, Features
+from .features import ACTION, APP, DATUM, RPC, SENSOR, Features
 from .mower import KEY_ACTIONS, Mower
 from .planning import Planning
 from .snooze import ACTION_SNOOZE_HOUR, ACTION_SNOOZE_MORNING, Snooze, next_morning
@@ -184,11 +184,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> b
     entry.async_on_unload(mower.add_listener(KEY_ACTIONS, actions))
 
     @callback
-    def datum() -> None:
+    def told() -> None:
         if mower.datum is not None:
             features.add([DATUM])
+        features.add(SENSOR + sensor_id for sensor_id in mower.sensor_infos)
 
-    entry.async_on_unload(mower.add_change_listener(datum))
+    entry.async_on_unload(mower.add_change_listener(told))
 
     issue_id = f"app_unreachable_{entry.entry_id}"
 

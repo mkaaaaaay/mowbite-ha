@@ -34,13 +34,28 @@ from homeassistant.util import dt as dt_util
 from . import MowbiteConfigEntry, MowbiteData
 from .app import SKIP_REASONS, AppStatus, next_start, part_hours_left, skip_reason, stats_since
 from .entity import MowbiteEntity, async_add_when_there
-from .features import APP, EVENTS, MAP, RPC
+from .features import APP, EVENTS, MAP, RPC, SENSOR
 from .mower import IDLE_DRIVES, KEY_STATE, Mower, finite_number
 from .planning import DRIVE, HISTORY, KEY_PLANNING, LEFTOVERS, PLAN, PLANNER_PLAN, mow_areas
 
 PARALLEL_UPDATES = 0
 
 STATES = ["idle", "mowing", "docking", "undocking", "paused", "area_recording", *IDLE_DRIVES]
+
+# whether MowBite OS' obstacle detection sees (os_obstacle_sight): ok, off with the detection switched off, else why not
+OBSTACLE_SIGHT = "os_obstacle_sight"
+SIGHTS = [
+    "ok",
+    "off",
+    "not_set_up",
+    "too_dark",
+    "too_bright",
+    "covered",
+    "no_signal",
+    "too_hot",
+    "self_test",
+    "locked_after_crash",
+]
 
 
 def _percent(key: str) -> Callable[[Mower], Any]:
@@ -54,6 +69,11 @@ def _percent(key: str) -> Callable[[Mower], Any]:
 def _state(mower: Mower) -> str | None:
     state = mower.idle_drive or str((mower.state or {}).get("current_state", "")).lower()
     return state if state in STATES else None
+
+
+def _sight(data: MowbiteData) -> str | None:
+    sight = str(data.mower.sensors.get(OBSTACLE_SIGHT, "")).lower()
+    return sight if sight in SIGHTS else None
 
 
 def _accuracy(mower: Mower) -> float | None:
@@ -304,6 +324,15 @@ class MowbiteDataSensorDescription(SensorEntityDescription):
 
 
 DATA_SENSORS = (
+    MowbiteDataSensorDescription(
+        key="obstacle_sight",
+        translation_key="obstacle_sight",
+        device_class=SensorDeviceClass.ENUM,
+        options=SIGHTS,
+        value_fn=_sight,
+        feature=SENSOR + OBSTACLE_SIGHT,
+        listen=(f"sensor:{OBSTACLE_SIGHT}",),
+    ),
     MowbiteDataSensorDescription(
         key="current_area",
         translation_key="current_area",

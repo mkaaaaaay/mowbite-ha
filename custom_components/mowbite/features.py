@@ -15,6 +15,8 @@ STORAGE_VERSION = 1
 RPC = "rpc:"
 ACTION = "action:"
 APP = "app:"
+# a sensor the mower lists in sensor_infos/json
+SENSOR = "sensor:"
 # events/json came (any OpenMower that records events)
 EVENTS = "events"
 # map/json came with an area to mow

@@ -122,9 +122,11 @@
               "mow_motor_spinup_failed": "Mow motor didn't start",
               "mowing_refused": "Mowing not started",
               "navigation_error": "Navigation error",
+              "obstacle_sight": "Obstacle detection",
               "paused": "Paused",
               "position_jump": "Position jumped",
               "shutdown": "Shut down",
+              "started_without_sight": "Started without obstacle detection",
               "undocked": "Left the dock",
               "undocking_failed": "Leaving the dock failed"
             }
@@ -392,6 +394,21 @@
       },
       "cleaning_in": {
         "name": "Cleaning in"
+      },
+      "obstacle_sight": {
+        "name": "Obstacle detection",
+        "state": {
+          "ok": "Sees",
+          "off": "Switched off",
+          "not_set_up": "Not set up",
+          "too_dark": "Too dark",
+          "too_bright": "Too bright",
+          "covered": "Lens covered",
+          "no_signal": "No picture",
+          "too_hot": "Too hot",
+          "self_test": "Self-test",
+          "locked_after_crash": "Locked after a crash"
+        }
       }
     },
     "switch": {

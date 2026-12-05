@@ -122,9 +122,11 @@
               "mow_motor_spinup_failed": "Mähmotor lief nicht an",
               "mowing_refused": "Mähen nicht gestartet",
               "navigation_error": "Navigationsfehler",
+              "obstacle_sight": "Hinderniserkennung",
               "paused": "Pausiert",
               "position_jump": "Position gesprungen",
               "shutdown": "Heruntergefahren",
+              "started_without_sight": "Ohne Hinderniserkennung gestartet",
               "undocked": "Dock verlassen",
               "undocking_failed": "Abdocken fehlgeschlagen"
             }
@@ -392,6 +394,21 @@
       },
       "cleaning_in": {
         "name": "Reinigung in"
+      },
+      "obstacle_sight": {
+        "name": "Hinderniserkennung",
+        "state": {
+          "ok": "Sieht",
+          "off": "Ausgeschaltet",
+          "not_set_up": "Nicht eingerichtet",
+          "too_dark": "Zu dunkel",
+          "too_bright": "Zu hell",
+          "covered": "Linse verdeckt",
+          "no_signal": "Kein Bild",
+          "too_hot": "Zu heiß",
+          "self_test": "Selbsttest",
+          "locked_after_crash": "Nach Absturz gesperrt"
+        }
       }
     },
     "switch": {

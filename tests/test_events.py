@@ -151,6 +151,8 @@ def test_every_type_fired_is_declared() -> None:
         {"type": "MOWING_REFUSED", "reason": "RAIN"},
         {"type": "STATE", "state": "PAUSED", "reason": "POSE_LOST"},
         {"type": "POSITION_JUMP", "reason": "GAP"},
+        {"type": "OBSTACLE_SIGHT", "ok": False, "reason": "TOO_DARK"},
+        {"type": "OBSTACLE_SIGHT", "ok": False, "reason": "TOO_DARK", "at_start": True},
     ]
     fired = {interpret(e, "MOWING", EN)[0] for e in events}
     assert fired == set(EVENT_TYPES)

@@ -205,6 +205,13 @@
       },
       "cleaning_in": {
         "default": "mdi:broom"
+      },
+      "obstacle_sight": {
+        "default": "mdi:eye-outline",
+        "state": {
+          "ok": "mdi:eye-check-outline",
+          "off": "mdi:eye-off-outline"
+        }
       }
     },
     "switch": {

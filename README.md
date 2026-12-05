@@ -131,6 +131,7 @@ A mower that runs [MowBite OS](https://github.com/mkaaaaaay/mowbite-os), new in 
 | **Why it stopped** | An emergency stop names its reasons (stop button, lifted, bumper and more). Events tell why mowing did not start, why it paused and that the position jumped, in the words the MowBite app uses. |
 | **Driving while idle** | A drive to a place, a calibration or a setup step is neither docked nor idle. The mower's state is unknown then, the state sensor and the card say what it drives for. |
 | **Skipped areas** | An area the planner can't plan is told as skipped, with why. |
+| **Obstacle detection** | New in 0.7.1, on mowers with an obstacle sensor: a sensor says whether the detection sees, and why not (too dark, lens covered, no picture and more). An event tells when that changes, and another one when mowing starts while it can't see. The mower mows on then, the event is only a notice. |
 | **Interface level** | If MowBite OS speaks another level of its interface than this integration, the mower is only paused or sent home from here until both fit. A repair says which one to update. |
 
 > [!WARNING]
@@ -203,7 +204,8 @@ off for the winter. None of them shows that your mower can't do.
 All areas done, heading home (with the reason: battery, rain, mow motor too hot or sent home), docked, left the dock,
 docking retry, docking or undocking failed, navigation error, mow motor didn't start, GPS lost while mowing,
 emergency stop and cleared, fully charged, job dropped, mower started, shut down. On MowBite OS also: mowing not
-started, paused and position jumped, each with its reason.
+started, paused and position jumped, each with its reason, obstacle detection stopped seeing or sees again, and
+mowing started while it can't see.
 
 An emergency stop is told once it has lasted 10 seconds, like MowBite's own notifications do it, also one that is on
 when Home Assistant starts. A navigation error is told only when the mower doesn't head home right after it
