@@ -59,6 +59,15 @@
     },
     {
      "when": {
+      "state": "IDLE",
+      "sub_state": "ALIGNING"
+     },
+     "en": "Driving straight ahead to find its heading",
+     "with_reason": false,
+     "de": "Fährt geradeaus, um seine Ausrichtung zu finden"
+    },
+    {
+     "when": {
       "state": "SETUP",
       "sub_state": "PLATFORM"
      },
@@ -508,6 +517,24 @@
     }
    ]
   },
+  "REMOTE_STOP": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "from_app": true
+     },
+     "en": "Emergency stop sent from the app",
+     "with_reason": false,
+     "de": "Notaus aus der App ausgelöst"
+    },
+    {
+     "en": "Emergency stop sent over the network",
+     "with_reason": false,
+     "de": "Notaus über das Netz ausgelöst"
+    }
+   ]
+  },
   "NAVIGATION_ERROR": {
    "severity": "error",
    "reader_logic": true,
@@ -754,6 +781,14 @@
      },
      "en": "Calibration done",
      "de": "Kalibrierung fertig"
+    },
+    {
+     "when": {
+      "status": "partial"
+     },
+     "en": "Calibration drive done, some values usable",
+     "severity": "warning",
+     "de": "Kalibrierfahrt fertig, ein Teil der Werte ist brauchbar"
     },
     {
      "when": {
@@ -1081,6 +1116,15 @@
     }
    ]
   },
+  "OBSTACLE_BUMPED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Bumped into something, it drives around the spot from now on",
+     "de": "Gegen etwas gestoßen, er umfährt die Stelle ab jetzt"
+    }
+   ]
+  },
   "OBSTACLE_SIGHT": {
    "severity": "info",
    "variants": [
@@ -1091,6 +1135,14 @@
      "en": "Obstacle detection sees again",
      "with_reason": false,
      "de": "Hinderniserkennung sieht wieder"
+    },
+    {
+     "when": {
+      "at_start": true
+     },
+     "en": "Mowing started while obstacle detection can't see",
+     "severity": "warning",
+     "de": "Mähen gestartet, die Hinderniserkennung sieht nichts"
     },
     {
      "en": "Obstacle detection can't see",
@@ -1328,6 +1380,15 @@
     {
      "en": "Docking station recorded",
      "de": "Dock aufgenommen"
+    }
+   ]
+  },
+  "DOCK_OUTSIDE_AREAS": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "No way to the docking station",
+     "de": "Kein Weg zum Dock"
     }
    ]
   },
@@ -2190,6 +2251,18 @@
     "de": "das Dock liegt außerhalb des befahrbaren Bereichs"
    }
   ],
+  "STATION_OUTSIDE": [
+   {
+    "en": "the docking station is outside the areas it may drive in",
+    "de": "das Dock liegt außerhalb des befahrbaren Bereichs"
+   }
+  ],
+  "APPROACH_OUTSIDE": [
+   {
+    "en": "the point in front of the docking station is outside the areas it may drive in",
+    "de": "der Punkt vor dem Dock liegt außerhalb des befahrbaren Bereichs"
+   }
+  ],
   "REFERENCE_MISMATCH": [
    {
     "en": "the docking station is {distance:2} m from where the map has it, at most {limit:2} m allowed",
@@ -2286,6 +2359,62 @@
    }
   ],
   "NO_HEADING": [
+   {
+    "en": "heading not known yet, finding it needs an RTK fix (accurate to {accuracy:2} m, {limit:2} m needed): wait for it or drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "ACCURACY",
+     "accuracy": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "Ausrichtung noch unbekannt, um sie zu finden braucht der Mäher RTK-Fix (auf {accuracy:2} m genau, nötig sind {limit:2} m): darauf warten oder den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, the position got worse than an RTK fix while finding it: drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "ACCURACY"
+    },
+    "de": "Ausrichtung noch unbekannt, beim Suchen wurde die Position schlechter als RTK-Fix: den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, the mower's sizes aren't loaded yet: drive it 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "BODY"
+    },
+    "de": "Ausrichtung noch unbekannt, die Maße des Mähers sind noch nicht geladen: ihn per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, too little room here to find it ({needed:1} m all around needed): drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "ROOM",
+     "needed": {
+      "present": true
+     }
+    },
+    "de": "Ausrichtung noch unbekannt, hier ist zu wenig Platz, um sie zu finden ({needed:1} m rundum nötig): den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, {driven:1} m straight ahead didn't bring it: drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "FAILED",
+     "driven": {
+      "present": true
+     }
+    },
+    "de": "Ausrichtung noch unbekannt, {driven:1} m geradeaus haben sie nicht gebracht: den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": {
+      "present": true
+     }
+    },
+    "de": "Ausrichtung noch unbekannt, den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
    {
     "en": "heading not known yet",
     "de": "Ausrichtung noch unbekannt"
@@ -2458,6 +2587,55 @@
    }
   ],
   "TRANSIT_FAILED": [
+   {
+    "en": "no way there on which the whole mower stays in the areas",
+    "when": {
+     "cause": "NO_WAY"
+    },
+    "de": "kein Weg dorthin, auf dem der ganze Mäher in den Flächen bleibt"
+   },
+   {
+    "en": "the mower stands outside the areas it may drive in",
+    "when": {
+     "cause": "START_OUTSIDE"
+    },
+    "de": "der Mäher steht außerhalb des befahrbaren Bereichs"
+   },
+   {
+    "en": "the goal is outside the areas it may drive in",
+    "when": {
+     "cause": "GOAL_OUTSIDE"
+    },
+    "de": "das Ziel liegt außerhalb des befahrbaren Bereichs"
+   },
+   {
+    "en": "the planner isn't ready yet",
+    "when": {
+     "cause": "NOT_READY"
+    },
+    "de": "der Planer ist noch nicht bereit"
+   },
+   {
+    "en": "the planner didn't accept the request",
+    "when": {
+     "cause": "BAD_REQUEST"
+    },
+    "de": "der Planer hat die Anfrage nicht angenommen"
+   },
+   {
+    "en": "the search for a way reached its limit",
+    "when": {
+     "cause": "SEARCH_LIMIT"
+    },
+    "de": "die Wegsuche hat ihre Grenze erreicht"
+   },
+   {
+    "en": "an error in the planner",
+    "when": {
+     "cause": "INTERNAL"
+    },
+    "de": "ein Fehler im Planer"
+   },
    {
     "en": "no way there could be planned",
     "de": "kein Weg dorthin planbar"
@@ -2882,6 +3060,12 @@
     "de": "die Mähflächen haben sich beim Mähen geändert, Weiter plant neu"
    }
   ],
+  "NO_WAY_AROUND": [
+   {
+    "en": "no way past the obstacle it bumped into",
+    "de": "kein Weg an dem Hindernis vorbei, gegen das er gestoßen ist"
+   }
+  ],
   "DOCK_CONTACT": [
    {
     "en": "touched the docking station while mowing",
@@ -2928,6 +3112,52 @@
     "de": "die Kamera sieht noch ein Hindernis im Weg"
    },
    {
+    "en": "the camera still sees a person in the way",
+    "when": {
+     "type": "DRIVE_REFUSED",
+     "kind": "PERSON"
+    },
+    "de": "die Kamera sieht noch eine Person im Weg"
+   },
+   {
+    "en": "the camera still sees an animal in the way",
+    "when": {
+     "type": "DRIVE_REFUSED",
+     "kind": "ANIMAL"
+    },
+    "de": "die Kamera sieht noch ein Tier im Weg"
+   },
+   {
+    "en": "the camera still sees an obstacle in the way",
+    "when": {
+     "type": "DRIVE_REFUSED"
+    },
+    "de": "die Kamera sieht noch ein Hindernis im Weg"
+   },
+   {
+    "en": "the camera still sees a person in the way",
+    "when": {
+     "type": "CALIBRATION_REFUSED",
+     "kind": "PERSON"
+    },
+    "de": "die Kamera sieht noch eine Person im Weg"
+   },
+   {
+    "en": "the camera still sees an animal in the way",
+    "when": {
+     "type": "CALIBRATION_REFUSED",
+     "kind": "ANIMAL"
+    },
+    "de": "die Kamera sieht noch ein Tier im Weg"
+   },
+   {
+    "en": "the camera still sees an obstacle in the way",
+    "when": {
+     "type": "CALIBRATION_REFUSED"
+    },
+    "de": "die Kamera sieht noch ein Hindernis im Weg"
+   },
+   {
     "en": "a person in the way",
     "when": {
      "kind": "PERSON"
@@ -2944,6 +3174,12 @@
    {
     "en": "an obstacle in the way",
     "de": "ein Hindernis im Weg"
+   }
+  ],
+  "BLADE_NOT_RELEASED": [
+   {
+    "en": "the blade isn't released on this mower yet, finish the blade step of the setup",
+    "de": "das Messer ist an diesem Mäher noch nicht freigegeben, in der Einrichtung den Schritt Messer abschließen"
    }
   ],
   "DATA_ROLLBACK": [
@@ -3286,6 +3522,45 @@
    }
   ],
   "NO_ROOM": [
+   {
+    "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m, the docking station is in the way: drive the mower away from it",
+    "when": {
+     "blocked_by": "station",
+     "length": {
+      "present": true
+     },
+     "free_length": {
+      "present": true
+     }
+    },
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, das Dock ist im Weg: den Mäher davon wegfahren"
+   },
+   {
+    "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m, an obstacle is in the way: drive the mower away from it",
+    "when": {
+     "blocked_by": "obstacle",
+     "length": {
+      "present": true
+     },
+     "free_length": {
+      "present": true
+     }
+    },
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, ein Hindernis ist im Weg: den Mäher davon wegfahren"
+   },
+   {
+    "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m, the area ends: drive the mower further into the area",
+    "when": {
+     "blocked_by": "edge",
+     "length": {
+      "present": true
+     },
+     "free_length": {
+      "present": true
+     }
+    },
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, die Fläche endet: den Mäher weiter in die Fläche fahren"
+   },
    {
     "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m",
     "when": {
@@ -3862,6 +4137,12 @@
    {
     "en": "the emergency stop of the step couldn't be released",
     "de": "der Notaus des Schritts ließ sich nicht aufheben"
+   }
+  ],
+  "DATUM": [
+   {
+    "en": "the position was exact, but the mower couldn't store the reference point of the garden",
+    "de": "die Position war genau, aber der Mäher konnte den Bezugspunkt des Gartens nicht speichern"
    }
   ],
   "NO_START": [
