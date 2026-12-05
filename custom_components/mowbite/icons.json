@@ -244,6 +244,11 @@
       "schedule": {
         "default": "mdi:calendar-month"
       }
+    },
+    "image": {
+      "last_obstacle": {
+        "default": "mdi:image-search-outline"
+      }
     }
   }
 }

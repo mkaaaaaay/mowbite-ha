@@ -438,6 +438,11 @@
       "schedule": {
         "name": "Mähkalender"
       }
+    },
+    "image": {
+      "last_obstacle": {
+        "name": "Letztes Hindernis"
+      }
     }
   },
   "exceptions": {
@@ -464,6 +469,15 @@
     },
     "api_mismatch": {
       "message": "MowBite OS auf dem Mäher und diese Integration passen nicht zusammen. Aktualisiere die Integration, bis dahin hält sie den Mäher nur an."
+    },
+    "camera_busy": {
+      "message": "Die Kameras des Mähers sind belegt, höchstens zwei Zuschauer."
+    },
+    "camera_refused": {
+      "message": "Die Kamera kann gerade kein Bild liefern."
+    },
+    "camera_no_picture": {
+      "message": "Von der Kamera kam kein Bild."
     }
   },
   "options": {

@@ -438,6 +438,11 @@
       "schedule": {
         "name": "Mowing calendar"
       }
+    },
+    "image": {
+      "last_obstacle": {
+        "name": "Last obstacle"
+      }
     }
   },
   "exceptions": {
@@ -464,6 +469,15 @@
     },
     "api_mismatch": {
       "message": "MowBite OS on the mower and this integration don't fit each other. Update the integration, until then it only stops the mower."
+    },
+    "camera_busy": {
+      "message": "The mower's cameras are busy, two viewers at most."
+    },
+    "camera_refused": {
+      "message": "The camera can't give a picture right now."
+    },
+    "camera_no_picture": {
+      "message": "No picture came from the camera."
     }
   },
   "options": {
