@@ -75,6 +75,7 @@ and the card are also shown on [mowbite.com](https://mowbite.com/home-assistant/
 | **Buttons** | Skip an area, and reset an emergency stop. The reset is off by default, and the card asks before it sends it. |
 | **Events** | All areas done, heading home with the reason, docking failed, GPS lost, emergency stop and more. Each comes with a message in Home Assistant's language. |
 | **Notifications** | A blueprint for push messages: pick your phone and the events. Every message has buttons to snooze. |
+| **Cameras** | On a mower that runs MowBite OS with cameras: the live picture of each one through Home Assistant, and the photo of the obstacle seen last. |
 | **The MowBite card** | The status, the buttons and the map with the areas, obstacles, the docking station, the mower and its track. It comes with the integration, no resource to add. |
 | **Map like in MowBite** | With the address of your MowBite app set, the map uses its colours, icons and garden style. A card can have the garden style without it too. |
 | **Schedule and maintenance** | With the MowBite address set: the schedule's switches, a mowing calendar, blade time, runs and maintenance reminders. Off at first. |
@@ -131,6 +132,8 @@ A mower that runs [MowBite OS](https://github.com/mkaaaaaay/mowbite-os), new in 
 | **Why it stopped** | An emergency stop names its reasons (stop button, lifted, bumper and more). Events tell why mowing did not start, why it paused and that the position jumped, in the words the MowBite app uses. |
 | **Driving while idle** | A drive to a place, a calibration or a setup step is neither docked nor idle. The mower's state is unknown then, the state sensor and the card say what it drives for. |
 | **Skipped areas** | An area the planner can't plan is told as skipped, with why. |
+| **Cameras** | New in 0.8.0: a camera entity for each camera of the mower, with its live picture in Home Assistant's camera view and picture cards, also away from home. The picture comes through Home Assistant, the mower itself is not reached from outside. Everyone watching in Home Assistant shares one stream from the mower, which gives at most two at once, the MowBite app counts too. A still on a dashboard is the newest picture while someone watches, otherwise one is taken at most every 10 s. |
+| **Last obstacle** | New in 0.8.0, on mowers with an obstacle sensor: the photo of the obstacle seen last, with what it was and what the mower did. Off at first, it can show people in the garden. |
 | **Obstacle detection** | New in 0.7.1, on mowers with an obstacle sensor: a sensor says whether the detection sees, and why not (too dark, lens covered, no picture and more). An event tells when that changes, and another one when mowing starts while it can't see. The mower mows on then, the event is only a notice. |
 | **Interface level** | If MowBite OS speaks another level of its interface than this integration, the mower is only paused or sent home from here until both fit. A repair says which one to update. |
 
