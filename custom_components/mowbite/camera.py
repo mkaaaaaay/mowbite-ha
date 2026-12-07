@@ -35,9 +35,13 @@ KEY_CAMERAS = "cameras"
 KEY = "camera_"
 # a still is the newest picture of the stream while one runs, otherwise one is taken and kept this long (s)
 STILL_FOR = 10
+# a stream that couldn't be opened isn't asked for again before this long (s)
+REFUSED_FOR = 10
 TIMEOUT = 10
 # a stream runs as long as someone watches, only connecting and each read have a limit
 STREAM_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=TIMEOUT, sock_read=TIMEOUT)
+# the protocol passed on here, and its content type
+PROTOCOL = "mjpeg"
 MJPEG = "multipart/x-mixed-replace"
 BOUNDARY = "frame"
 # a part bigger than this is no picture of these cameras
@@ -121,21 +125,22 @@ class Feed:
         self._viewers: set[asyncio.Queue[bytes | None]] = set()
         # the newest picture and when it came (monotonic)
         self.last: tuple[bytes, float] | None = None
+        # why the last stream couldn't be opened and when, told again for a while instead of asking the mower each time
+        self._failed: tuple[HomeAssistantError, float] | None = None
 
     async def watch(self) -> asyncio.Queue[bytes | None]:
         """Each picture from now on, None when the stream ended. Raises HomeAssistantError when it can't be opened."""
         queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=2)
         async with self._lock:
             if self._task is None:
-                url = await self._url()
+                if self._failed is not None and time.monotonic() - self._failed[1] < REFUSED_FOR:
+                    raise self._failed[0]
                 try:
-                    response = await async_get_clientsession(self._hass).get(url, timeout=STREAM_TIMEOUT)
-                except (aiohttp.ClientError, TimeoutError) as err:
-                    raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture") from err
-                # only a stream of pictures is read, whatever else the address gives is not
-                if response.status != 200 or not response.headers.get("Content-Type", "").startswith(MJPEG):
-                    response.close()
-                    raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture")
+                    response = await self._open()
+                except HomeAssistantError as err:
+                    self._failed = (err, time.monotonic())
+                    raise
+                self._failed = None
                 # a stream that ends keeps its own viewers, whoever comes after gets a new one
                 self._viewers = {queue}
                 self._task = self._entry.async_create_background_task(
@@ -144,6 +149,18 @@ class Feed:
             else:
                 self._viewers.add(queue)
             return queue
+
+    async def _open(self) -> aiohttp.ClientResponse:
+        url = await self._url()
+        try:
+            response = await async_get_clientsession(self._hass).get(url, timeout=STREAM_TIMEOUT)
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture") from err
+        # only a stream of pictures is read, whatever else the address gives is not
+        if response.status != 200 or not response.headers.get("Content-Type", "").startswith(MJPEG):
+            response.close()
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture")
+        return response
 
     @callback
     def leave(self, queue: asyncio.Queue[bytes | None]) -> None:
@@ -190,9 +207,6 @@ class MowbiteCamera(MowbiteEntity, Camera):
         self._id = camera_id
         self._attr_name = name or camera_id
         self._feed = Feed(hass, entry, self._async_url)
-        self._still_lock = asyncio.Lock()
-        # a still that didn't come and when, told again for a while instead of asking the mower each time
-        self._failed: tuple[HomeAssistantError, float] | None = None
 
     @property
     def _info(self) -> dict[str, Any] | None:
@@ -200,7 +214,15 @@ class MowbiteCamera(MowbiteEntity, Camera):
 
     @property
     def available(self) -> bool:
-        return self.mower.available and (self._info or {}).get("available") is True
+        # passed on here is MJPEG, a camera that only gives WebRTC can't be shown
+        info = self._info or {}
+        protocols = info.get("protocols")
+        return (
+            self.mower.available
+            and info.get("available") is True
+            and isinstance(protocols, list)
+            and PROTOCOL in protocols
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
@@ -218,7 +240,7 @@ class MowbiteCamera(MowbiteEntity, Camera):
     async def _async_url(self) -> str:
         """The address of one stream of this camera, to be connected to within a few seconds."""
         try:
-            result = await self.mower.async_rpc(CAMERA_STREAM, {"id": self._id, "protocol": "mjpeg"})
+            result = await self.mower.async_rpc(CAMERA_STREAM, {"id": self._id, "protocol": PROTOCOL})
         except RpcError as err:
             reason = err.data.get("reason") if isinstance(err.data, dict) else None
             key = "camera_busy" if reason == "CAMERA_BUSY" else "camera_refused"
@@ -253,17 +275,9 @@ class MowbiteCamera(MowbiteEntity, Camera):
     async def async_camera_image(self, width: int | None = None, height: int | None = None) -> bytes | None:
         if not self.available:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_refused")
-        async with self._still_lock:
-            now = time.monotonic()
-            if (last := self._feed.last) is not None and now - last[1] < STILL_FOR:
-                return last[0]
-            if self._failed is not None and now - self._failed[1] < STILL_FOR:
-                raise self._failed[0]
-            try:
-                return await self._async_still()
-            except HomeAssistantError as err:
-                self._failed = (err, time.monotonic())
-                raise
+        if (last := self._feed.last) is not None and time.monotonic() - last[1] < STILL_FOR:
+            return last[0]
+        return await self._async_still()
 
     async def _async_still(self) -> bytes:
         queue = await self._feed.watch()

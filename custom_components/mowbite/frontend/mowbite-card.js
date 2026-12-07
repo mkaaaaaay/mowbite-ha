@@ -55,6 +55,7 @@ const DE = {
   'Mowing {area}': 'Mäht {area}',
   Mowing: 'Mäht',
   'Heading home': 'Fährt nach Hause',
+  Camera: 'Kamera',
   'Leaving the dock': 'Verlässt das Dock',
   Paused: 'Pausiert',
   'Recording an area': 'Nimmt eine Fläche auf',
@@ -723,13 +724,20 @@ const MAP_BUTTONS = {
   fit: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg>',
 };
 
+// where a camera sits, in the order the app lists them; one without a place comes after
+const CAMERA_ORDER = ['front', 'left', 'right', 'rear'];
+
 const MAP_STYLE = `
-  .map {
-    position: relative;
+  .map,
+  .camera {
     border-radius: 18px;
     overflow: hidden;
     border: 1px solid var(--card-border);
     background: #0a0a0a;
+  }
+
+  .map {
+    position: relative;
     aspect-ratio: 1;
     max-height: 560px;
     touch-action: none;
@@ -1086,9 +1094,25 @@ const MAP_STYLE = `
       contain: size;
     }
 
-    .page.withMap .today {
+    .page.withMap .today,
+    .page.withMap .camera {
       grid-column: 1 / -1;
     }
+  }
+
+  /* the mower's camera while it mows, as big as its picture fits: the card's width, at most --camera-max high */
+  .camera {
+    --camera-max: 480px;
+    justify-self: center;
+    width: 100%;
+    cursor: pointer;
+  }
+
+  .camera img {
+    display: block;
+    width: 100%;
+    max-height: var(--camera-max);
+    object-fit: contain;
   }
 `;
 
@@ -2552,6 +2576,11 @@ class MowbiteCard extends HTMLElement {
     this._mapData = null;
     this._settings = {};
     this._track = null;
+    // the camera's picture: whether it's wanted, the retry after it broke off and its delay (ms)
+    this._cameraWanted = false;
+    this._cameraRetry = null;
+    this._cameraDelay = 5000;
+    this._onVisibility = () => this._showCamera();
     this._map = null;
   }
 
@@ -2627,9 +2656,12 @@ class MowbiteCard extends HTMLElement {
     if (!this._built && this._config) this._render();
     this._subscribe();
     this._startDashboard();
+    document.addEventListener('visibilitychange', this._onVisibility);
   }
 
   disconnectedCallback() {
+    document.removeEventListener('visibilitychange', this._onVisibility);
+    this._showCamera(false);
     this._map?.destroy();
     this._map = null;
     this._built = false;
@@ -2641,6 +2673,55 @@ class MowbiteCard extends HTMLElement {
 
   getCardSize() {
     return 5;
+  }
+
+  // one of the mower's own cameras that can stream, in the app's order: ahead, the sides, the rear, then the others
+  _cameraEntity() {
+    const hass = this._hass;
+    // the registry changes rarely, its list is kept until it does
+    if (this._cameraIds?.entities !== hass?.entities || this._cameraIds.mower !== this._config.entity) {
+      const ids = mowerDeviceEntities(hass, this._config.entity)
+        .filter((e) => e.platform === 'mowbite' && e.entity_id.startsWith('camera.') && !e.hidden)
+        .map((e) => e.entity_id);
+      this._cameraIds = {entities: hass?.entities, mower: this._config.entity, ids};
+    }
+    const rank = (s) => CAMERA_ORDER.indexOf(s.attributes.position) >>> 0;
+    const name = (s) => s.attributes.friendly_name ?? s.entity_id;
+    return (
+      this._cameraIds.ids
+        .map((id) => hass.states[id])
+        .filter((s) => s?.attributes.access_token)
+        .sort((a, b) => rank(a) - rank(b) || name(a).localeCompare(name(b)))[0] ?? null
+    );
+  }
+
+  // its live picture while wanted (the mower mows) and the page is in view, nothing otherwise: the mower has two
+  // places for all its viewers
+  _showCamera(wanted = this._cameraWanted) {
+    this._cameraWanted = wanted;
+    const section = this.shadowRoot?.querySelector('.camera');
+    if (!section) return;
+    const camera = wanted && !document.hidden ? this._cameraEntity() : null;
+    const img = section.querySelector('img');
+    section.hidden = !camera;
+    if (!camera) {
+      clearTimeout(this._cameraRetry);
+      img.removeAttribute('src');
+      delete section.dataset.entity;
+      return;
+    }
+    const {width, height} = camera.attributes;
+    const sized = width > 0 && height > 0;
+    section.style.width = sized ? `min(100%, ${width}px, calc(var(--camera-max) * ${width} / ${height}))` : '';
+    img.style.aspectRatio = sized ? `${width} / ${height}` : '';
+    if (section.dataset.entity !== camera.entity_id) {
+      section.dataset.entity = camera.entity_id;
+      this._cameraDelay = 5000;
+    } else if (img.hasAttribute('src')) {
+      return;
+    }
+    clearTimeout(this._cameraRetry);
+    img.src = `/api/camera_proxy_stream/${camera.entity_id}?token=${camera.attributes.access_token}`;
   }
 
   getGridOptions() {
@@ -2860,6 +2941,8 @@ class MowbiteCard extends HTMLElement {
   }
 
   _render() {
+    // the old picture's stream ends before its element goes
+    this._showCamera(false);
     this.shadowRoot.innerHTML = `
       <style>${STYLE}${this._app?.DASHBOARD_CSS ?? ''}${MAP_STYLE}</style>
       <ha-card>
@@ -2901,6 +2984,7 @@ class MowbiteCard extends HTMLElement {
               <div class="wordmark"><strong>mow</strong>bite</div>
             </section>
             <section class="map" hidden></section>
+            <section class="camera" hidden><img alt="${this._t('Camera')}"></section>
             <section class="today" hidden>
               <div class="todayHead"><h2></h2></div>
               <div class="missed schedMissed" hidden>${ICONS.warning}<a><strong></strong><span></span></a><button data-button="close_missed">×</button></div>
@@ -2922,6 +3006,16 @@ class MowbiteCard extends HTMLElement {
       if (button && !button.disabled && button.dataset.button) this._press(button.dataset.button);
       const fact = ev.target.closest('[data-entity]');
       if (fact) this.dispatchEvent(new CustomEvent('hass-more-info', {detail: {entityId: fact.dataset.entity}, bubbles: true, composed: true}));
+    });
+    // a stream that broke off is opened again a little later, each time later up to a minute, with the newest token
+    const cameraImg = this.shadowRoot.querySelector('.camera img');
+    cameraImg.addEventListener('error', () => {
+      clearTimeout(this._cameraRetry);
+      this._cameraRetry = setTimeout(() => {
+        cameraImg.removeAttribute('src');
+        this._showCamera();
+      }, this._cameraDelay);
+      this._cameraDelay = Math.min(this._cameraDelay * 2, 60000);
     });
     this._built = true;
     this._map?.destroy();
@@ -3188,6 +3282,7 @@ class MowbiteCard extends HTMLElement {
       status.hidden = true;
       $('.map').hidden = true;
       $('.today').hidden = true;
+      this._showCamera(false);
       return;
     }
     message.hidden = true;
@@ -3233,6 +3328,8 @@ class MowbiteCard extends HTMLElement {
       this._map.setTodo(progress?.todo ?? null);
       if (dash) this._map.setLife({...dash.life(this._look(), data.datum, driving), rain: !!state.rain_detected, driving});
     }
+
+    this._showCamera(live && current === 'MOWING' && this._config.camera !== false);
 
     // a waiting skip is dropped when there's nothing to skip anymore or the connection went
     if (this._skip && (!live || current !== 'MOWING' || !this._has(this._skip.name))) this._stopSkip();
@@ -3479,6 +3576,7 @@ const EDITOR_DE = {
   'Today: what was mowed, the last runs, the next start': 'Heute: was gemäht wurde, die letzten Mähvorgänge, der nächste Start',
   'Check the last mow for leftovers': 'Letzten Mähvorgang auf Reste prüfen',
   'Blur behind the glass (slower on old tablets)': 'Unschärfe hinter dem Glas (langsamer auf alten Tablets)',
+  "The camera's live picture while the mower mows (mowers with a camera)": 'Live-Bild der Kamera, solange der Mäher mäht (Mäher mit Kamera)',
   "The mower's values in the status": 'Werte des Mähers im Status',
   'Other values in the status': 'Weitere Werte im Status',
   'Leave out of the status': 'Im Status weglassen',
@@ -3544,13 +3642,19 @@ const APP_ENTITY_KEYS = new Set([
 // not offered for the status: what's set rather than shown, and the yes/no for reminders (the hours left say it)
 const EDITOR_LEAVE_OUT = new Set(['blade_interval', 'cleaning_interval', 'blade_change_due', 'cleaning_due']);
 
+// the registry entries of the mower's device, the mower's own among them
+function mowerDeviceEntities(hass, mowerId) {
+  const device = hass?.entities?.[mowerId]?.device_id;
+  return device ? Object.values(hass.entities).filter((e) => e.device_id === device) : [];
+}
+
 // the mower's entities as options {value, label}, named without the mower's name in front, the app's marked
 function mowerEntityOptions(hass, mowerId, appMark = '(MowBite app)') {
-  const device = hass?.entities?.[mowerId]?.device_id;
-  if (!device) return [];
+  const entities = mowerDeviceEntities(hass, mowerId);
+  if (!entities.length) return [];
   const mower = hass.states[mowerId]?.attributes.friendly_name;
-  return Object.values(hass.entities)
-    .filter((e) => e.device_id === device && e.entity_id !== mowerId && hass.states[e.entity_id])
+  return entities
+    .filter((e) => e.entity_id !== mowerId && hass.states[e.entity_id])
     .filter((e) => EDITOR_DOMAINS.includes(e.entity_id.split('.')[0]) && !EDITOR_LEAVE_OUT.has(e.translation_key))
     .map((e) => {
       // the entity's own name, without the mower's (or its full one cut short by it)
@@ -3625,6 +3729,7 @@ class MowbiteCardEditor extends HTMLElement {
       {name: 'today', selector: {boolean: {}}},
       {name: 'leftovers', selector: {boolean: {}}},
       {name: 'blur', selector: {boolean: {}}},
+      {name: 'camera', selector: {boolean: {}}},
       ...(options.length
         ? [{name: 'mower_entities', selector: {select: {mode: 'list', multiple: true, options}}}]
         : []),
@@ -3655,6 +3760,7 @@ class MowbiteCardEditor extends HTMLElement {
       today: true,
       leftovers: true,
       blur: true,
+      camera: true,
       ...this._config,
       mower_entities: ids.filter((id) => own.has(id)),
       other_entities: ids.filter((id) => !own.has(id)),
@@ -3671,6 +3777,7 @@ class MowbiteCardEditor extends HTMLElement {
           today: 'Today: what was mowed, the last runs, the next start',
           leftovers: 'Check the last mow for leftovers',
           blur: 'Blur behind the glass (slower on old tablets)',
+          camera: "The camera's live picture while the mower mows (mowers with a camera)",
           mower_entities: "The mower's values in the status",
           other_entities: 'Other values in the status',
           hide: 'Leave out of the status',

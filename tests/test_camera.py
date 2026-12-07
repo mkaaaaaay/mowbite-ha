@@ -47,6 +47,17 @@ CAMERAS = [
         "available": False,
         "reason": "NO_SIGNAL",
     },
+    {
+        "id": "stereo",
+        "name": "Stereo",
+        "kind": "stereo",
+        "position": "front",
+        "width": 640,
+        "height": 480,
+        "detections": False,
+        "protocols": ["webrtc"],
+        "available": True,
+    },
 ]
 
 
@@ -79,6 +90,8 @@ async def test_a_camera_for_each_the_mower_has(
     assert front.attributes["kind"] == "obstacle"
     # one that can't stream right now
     assert hass.states.get(REAR).state == STATE_UNAVAILABLE
+    # one that only gives WebRTC
+    assert hass.states.get("camera.openmower_stereo").state == STATE_UNAVAILABLE
 
 
 async def test_openmower_has_none(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
@@ -195,8 +208,10 @@ async def test_busy(
     with pytest.raises(HomeAssistantError):
         await async_get_image(hass, FRONT)
     assert len(streams(rpc)) == 1
+    # a stream too, the mower isn't asked again for a while
     client = await hass_client()
     assert (await client.get(f"/api/camera_proxy_stream/{FRONT}")).status == 503
+    assert len(streams(rpc)) == 1
     assert not aioclient_mock.mock_calls
 
 
