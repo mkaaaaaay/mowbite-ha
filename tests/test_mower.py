@@ -9,13 +9,14 @@ from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiomqtt
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.mowbite import mower as mower_module
-from custom_components.mowbite.mower import Mower, normalize_prefix
+from custom_components.mowbite.mower import InvalidAuth, Mower, NoMower, async_probe, normalize_prefix
 
 from .conftest import ACTIONS, ROBOT_STATE, send
 
@@ -350,6 +351,90 @@ async def test_connects_again_after_any_error() -> None:
     # the listeners heard it go and come back, and what it took before says nothing once it's gone
     assert False in gone and gone[-1] is False
     assert mower.actions is None
+
+
+def test_login() -> None:
+    mower = _mower()
+    needed = []
+    mower.add_listener("login", lambda: needed.append(mower.login_needed))
+    # a mower without a login says nothing about one, one with its login off lets everyone in
+    assert not mower.login_needed
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "open"})
+    assert mower.login == "open" and needed == [False]
+    # switched on: without a login of its own nothing else comes anymore, with or without a password set there
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "unset"})
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "set"})
+    assert needed == [False, True, True]
+    # told again it's no news
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "set"})
+    assert len(needed) == 3
+    # with one it's in
+    mine = Mower("host", 1883, "ha-abc", "secret", "")
+    send(mine, "mowbite/auth/status", {"schema": 1, "state": "set"})
+    assert mine.login == "set" and not mine.login_needed
+
+
+async def test_login_turned_down() -> None:
+    mower = Mower("host", 1883, "ha-abc", "old", "")
+    needed = []
+    mower.add_listener("login", lambda: needed.append(mower.login_needed))
+    tries = []
+    back = asyncio.Event()
+
+    async def messages() -> AsyncIterator[SimpleNamespace]:
+        yield SimpleNamespace(topic="robot_state/json", payload=json.dumps(ROBOT_STATE).encode(), retain=False)
+        await asyncio.Event().wait()
+
+    async def let_in() -> SimpleNamespace:
+        await back.wait()
+        return SimpleNamespace(subscribe=AsyncMock(), messages=messages())
+
+    def client(*args: object) -> MagicMock:
+        connection = MagicMock()
+        connection.__aexit__.return_value = False
+        tries.append(connection)
+        # the broker's "not authorized", then the mower off, then let in
+        connection.__aenter__.side_effect = (aiomqtt.MqttCodeError(5), aiomqtt.MqttError("off"), let_in)[len(tries) - 1]
+        return connection
+
+    with patch.object(mower_module, "_client", client), patch.object(mower_module, "RECONNECT_MIN", 0):
+        task = asyncio.create_task(mower.run())
+        for _ in range(40):
+            await asyncio.sleep(0)
+        # turned down, and still so while the mower is off
+        assert len(tries) == 3 and needed == [True] and mower.login_needed
+        back.set()
+        for _ in range(40):
+            await asyncio.sleep(0)
+        assert mower.connected and not mower.login_needed and needed[-1] is False
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+async def test_probe_of_a_mower_with_its_login_on() -> None:
+    status = SimpleNamespace(topic="mowbite/auth/status", payload=b'{"schema": 1, "state": "set"}', retain=True)
+
+    def client(*told: SimpleNamespace) -> MagicMock:
+        async def messages() -> AsyncIterator[SimpleNamespace]:
+            for message in told:
+                yield message
+            await asyncio.Event().wait()
+
+        connection = MagicMock()
+        connection.__aenter__.return_value = SimpleNamespace(subscribe=AsyncMock(), messages=messages())
+        connection.__aexit__.return_value = False
+        return connection
+
+    # without a login the broker takes the connection and says nothing else: told at once, not after the wait
+    with patch.object(mower_module, "_client", return_value=client(status)), pytest.raises(InvalidAuth):
+        await async_probe("host", 1883, None, None, "")
+    # with one the mower is there once robot_state comes
+    state = SimpleNamespace(topic="robot_state/json", payload=json.dumps(ROBOT_STATE).encode(), retain=False)
+    with patch.object(mower_module, "_client", return_value=client(status, state)):
+        await async_probe("host", 1883, "ha-abc", "secret", "")
+    with patch.object(mower_module, "_client", return_value=client(status)), pytest.raises(NoMower):
+        await async_probe("host", 1883, "ha-abc", "secret", "", timeout=0.05)
 
 
 def test_refusal() -> None:

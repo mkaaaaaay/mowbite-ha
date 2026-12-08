@@ -171,6 +171,22 @@ async def test_no_start_with_the_emergency_stop_on(hass: HomeAssistant, mower: M
         action.assert_awaited_once_with("mower_logic:mowing/abort_mowing")
 
 
+async def test_asks_for_a_login(hass: HomeAssistant, mower: Mower) -> None:
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "open"})
+    await hass.async_block_till_done()
+    assert not hass.config_entries.flow.async_progress()
+    # the mower's login switched on: Home Assistant asks for one of its own
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "set"})
+    await hass.async_block_till_done()
+    (flow,) = hass.config_entries.flow.async_progress()
+    assert (flow["handler"], flow["context"]["source"], flow["step_id"]) == ("mowbite", "reauth", "reauth_confirm")
+    # once, however often the mower says it
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "unset"})
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "set"})
+    await hass.async_block_till_done()
+    assert len(hass.config_entries.flow.async_progress()) == 1
+
+
 async def test_action_without_connection(hass: HomeAssistant, mower: Mower) -> None:
     mower._client = None
     with pytest.raises(HomeAssistantError) as err:

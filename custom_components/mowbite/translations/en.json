@@ -2,15 +2,24 @@
   "config": {
     "abort": {
       "already_configured": "This mower is already set up.",
+      "reauth_successful": "The login was saved.",
       "reconfigure_successful": "The mower was moved to the new settings."
     },
     "error": {
       "cannot_connect": "Can't reach an MQTT broker there.",
-      "invalid_auth": "The broker turned down the username or password.",
+      "invalid_auth": "The mower wants a login, or the broker turned down the username or password.",
       "no_mower": "The broker answers, but no OpenMower publishes behind that prefix (nothing on robot_state/json within 15 s). Check the prefix and that OpenMower is running.",
       "unknown": "Unexpected error, see the log."
     },
     "step": {
+      "reauth_confirm": {
+        "data": {
+          "password": "Password",
+          "username": "Username"
+        },
+        "description": "{name} now lets Home Assistant in only with a login of its own. In the MowBite app, create an access for Home Assistant in the login's settings and enter it here. Leave both empty if the login was switched off again.",
+        "title": "Login at the mower"
+      },
       "reconfigure": {
         "data": {
           "host": "Broker host",

@@ -98,7 +98,8 @@ You need Home Assistant 2026.9 or newer and the MQTT broker on your mower reacha
    - **Broker host**: usually the mower itself, `openmower` or its IP address. **Port** 1883.
    - **Topic prefix**: empty on the mower's own broker. Only if your mower publishes behind a prefix, for example
      `openmower/` when it's bridged to another broker.
-   - **Username and password**: only if your broker has a login.
+   - **Username and password**: only if your broker has a login. On MowBite OS with its login switched on, the
+     access you create for Home Assistant in the MowBite app.
 3. **Add the card.** Edit a dashboard, add a card and search for MowBite. See [The card](#the-card).
 4. **Get told.** Make an automation from the blueprint that comes with the integration. See
    [Notifications](#notifications).
@@ -316,6 +317,7 @@ comes from the mower's position history (OpenMower 1.3 and newer).
 | **The old card after an update** | Restart Home Assistant after updating, then reload the page (on a phone or tablet maybe twice). Behind a reverse proxy that caches, clear its cache for `/mowbite/`. |
 | **The mower is unavailable** | Check the broker host and port, and the prefix. The integration keeps trying, a mower that's off (winter, shed) isn't an error. |
 | **"MowBite doesn't answer" under Repairs** | The MowBite address set under Configure didn't answer for 10 minutes while the mower did. MowBite usually runs on the mower on port 8082, for example `http://openmower:8082`. |
+| **Home Assistant asks for a login at the mower** | New in 0.8.3: the login of MowBite OS was switched on in the MowBite app, the mower then lets Home Assistant in only with an access of its own. Create one for Home Assistant in the app's login settings and enter it where Home Assistant asks. Until then the mower is unavailable and automations for it don't run. |
 | **Asking for help or reporting a bug** | On the integration's page, the three dots, Download diagnostics, and attach the file. It has what the mower and MowBite told the integration, without logins and without where your garden is. |
 
 ## Development

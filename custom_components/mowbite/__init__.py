@@ -26,7 +26,7 @@ from . import reasons, websocket
 from .app import AppSettings, AppStatus, shown_url
 from .const import CONF_APP_URL, CONF_MAP, CONF_PREFIX, CONF_SIZES, DOMAIN
 from .features import ACTION, APP, DATUM, RPC, SENSOR, Features
-from .mower import KEY_ACTIONS, Mower
+from .mower import KEY_ACTIONS, KEY_LOGIN, Mower
 from .planning import Planning
 from .snooze import ACTION_SNOOZE_HOUR, ACTION_SNOOZE_MORNING, Snooze, next_morning
 
@@ -184,6 +184,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> b
         features.add(ACTION + action_id for action_id in mower.actions or {})
 
     entry.async_on_unload(mower.add_listener(KEY_ACTIONS, actions))
+
+    @callback
+    def login() -> None:
+        # MowBite OS with its login on lets Home Assistant in only with a login of its own: asked for instead of
+        # staying unavailable without a word
+        if mower.login_needed:
+            entry.async_start_reauth(hass)
+
+    entry.async_on_unload(mower.add_listener(KEY_LOGIN, login))
 
     @callback
     def told() -> None:

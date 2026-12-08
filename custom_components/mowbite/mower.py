@@ -30,6 +30,10 @@ TOPIC_ACTION = "action"
 TOPIC_RPC_REQUEST = "rpc/request"
 # answers and errors both come here, told apart by "error"
 TOPIC_RPC_RESPONSE = "rpc/response"
+# whether MowBite OS's broker wants a login, readable without one; a mower without a login has no such topic
+TOPIC_LOGIN = "mowbite/auth/status"
+# the login's states in which the broker lets only those in who logged in: on without a password yet, on with one
+LOGIN_ON = ("unset", "set")
 
 ACTION_START = "mower_logic:idle/start_mowing"
 ACTION_PAUSE = "mower_logic:mowing/pause"
@@ -58,6 +62,8 @@ KEY_STATE = "state"
 KEY_ACTIONS = "actions"
 # position/json, several times a second while driving
 KEY_POSITION = "position"
+# whether Home Assistant needs a login of its own at the mower
+KEY_LOGIN = "login"
 
 # robot_state comes about once a second while ros runs, this long without it the mower counts as gone
 # even if the broker is still there. the sensors come as often, each one counts as long after it came last
@@ -241,6 +247,11 @@ def _value(payload: bytes | bytearray | str) -> float | str | None:
     return value if math.isfinite(value) else None
 
 
+def _turned_down(err: aiomqtt.MqttError) -> bool:
+    """Whether the broker turned the username and password down."""
+    return isinstance(err, aiomqtt.MqttCodeError) and getattr(err.rc, "value", err.rc) in _AUTH_CODES
+
+
 def _client(host: str, port: int, username: str | None, password: str | None, timeout: float) -> aiomqtt.Client:
     return aiomqtt.Client(
         host,
@@ -262,16 +273,18 @@ async def async_probe(
             async with _client(host, port, username, password, timeout) as client:
                 connected = True
                 await client.subscribe(prefix + TOPIC_STATE)
+                await client.subscribe(prefix + TOPIC_LOGIN)
                 async for message in client.messages:
-                    if isinstance(_json(message.payload), dict):
+                    data = _json(message.payload)
+                    if not isinstance(data, dict):
+                        continue
+                    if str(message.topic) != prefix + TOPIC_LOGIN:
                         return
-    except aiomqtt.MqttCodeError as err:
-        code = getattr(err.rc, "value", err.rc)
-        if code in _AUTH_CODES:
-            raise InvalidAuth from err
-        raise CannotConnect from err
+                    # MowBite OS takes the connection without a login, but then nothing else comes
+                    if data.get("state") in LOGIN_ON and not username:
+                        raise InvalidAuth
     except aiomqtt.MqttError as err:
-        raise CannotConnect from err
+        raise (InvalidAuth if _turned_down(err) else CannotConnect) from err
     except TimeoutError as err:
         raise (NoMower if connected else CannotConnect) from err
 
@@ -336,10 +349,20 @@ class Mower:
         self._emergency_at = 0.0
         # the reason mower_logic gave for a stop robot_state hasn't shown yet, and when (monotonic)
         self._emergency_reason: tuple[str | int, float] | None = None
+        # the login's state as MowBite OS last told it, None from a mower that has none
+        self.login: str | None = None
+        # the broker turned the username and password down the last time it was connected to
+        self._login_refused = False
 
     @property
     def connected(self) -> bool:
         return self._connected
+
+    @property
+    def login_needed(self) -> bool:
+        """Whether only a login of Home Assistant's own lets it in: the broker took the connection, but without one
+        nothing comes, or it turned the login down."""
+        return self._login_refused or (self.login in LOGIN_ON and not self._username)
 
     @property
     def available(self) -> bool:
@@ -502,11 +525,13 @@ class Mower:
                         TOPIC_MAP,
                         TOPIC_PARAMS,
                         TOPIC_RPC_RESPONSE,
+                        TOPIC_LOGIN,
                     ):
                         await client.subscribe(self._prefix + topic)
                     self._client = client
                     self._connected = True
                     self._connected_time = time.time()
+                    self._login_refused = False
                     self._notify_all()
                     delay = RECONNECT_MIN
                     _LOGGER.debug("Connected to %s", self.host)
@@ -521,6 +546,10 @@ class Mower:
                     _LOGGER.info("Lost the connection to %s: %s", self.host, err)
                 else:
                     _LOGGER.debug("Can't connect to %s: %s", self.host, err)
+                    # it stays turned down until it's let in again, a mower that's off meanwhile changes nothing
+                    if _turned_down(err) and not self._login_refused:
+                        self._login_refused = True
+                        self._notify(KEY_LOGIN)
             except Exception:
                 # whatever went wrong, the mower is connected to again
                 _LOGGER.exception("The connection to %s ended unexpectedly", self.host)
@@ -643,6 +672,13 @@ class Mower:
                 future.set_exception(RpcError(str(message or error), code if isinstance(code, int) else None, details))
             else:
                 future.set_result(data.get("result"))
+        elif topic == TOPIC_LOGIN:
+            data = _json(payload)
+            state = data.get("state") if isinstance(data, dict) else None
+            login = state if isinstance(state, str) else None
+            if login != self.login:
+                self.login = login
+                self._notify(KEY_LOGIN)
         elif topic.startswith("sensors/") and topic.endswith("/data"):
             sensor_id = topic[len("sensors/") : -len("/data")]
             if (value := _value(payload)) is None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -45,6 +46,15 @@ from .mower import CannotConnect, InvalidAuth, NoMower, async_probe, normalize_p
 _LOGGER = logging.getLogger(__name__)
 
 
+def _login(defaults: Mapping[str, Any]) -> dict[vol.Marker, Any]:
+    return {
+        vol.Optional(CONF_USERNAME, description={"suggested_value": defaults.get(CONF_USERNAME)}): TextSelector(),
+        vol.Optional(CONF_PASSWORD, description={"suggested_value": defaults.get(CONF_PASSWORD)}): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        ),
+    }
+
+
 def _schema(defaults: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
@@ -53,10 +63,7 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
                 NumberSelector(NumberSelectorConfig(min=1, max=65535, mode=NumberSelectorMode.BOX)),
                 vol.Coerce(int),
             ),
-            vol.Optional(CONF_USERNAME, description={"suggested_value": defaults.get(CONF_USERNAME)}): TextSelector(),
-            vol.Optional(CONF_PASSWORD, description={"suggested_value": defaults.get(CONF_PASSWORD)}): TextSelector(
-                TextSelectorConfig(type=TextSelectorType.PASSWORD)
-            ),
+            **_login(defaults),
             vol.Optional(CONF_PREFIX, description={"suggested_value": defaults.get(CONF_PREFIX)}): TextSelector(),
         }
     )
@@ -164,6 +171,28 @@ class MowbiteConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_update_reload_and_abort(entry, unique_id=_unique_id(data), data=data)
         return self.async_show_form(
             step_id="reconfigure", data_schema=_schema(user_input or dict(entry.data)), errors=errors
+        )
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The login Home Assistant has at the mower, asked for when the mower doesn't let it in."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            # both left empty: the mower's login is off again
+            data = {key: value for key, value in entry.data.items() if key not in (CONF_USERNAME, CONF_PASSWORD)}
+            data.update({key: value for key, value in user_input.items() if value})
+            errors = await self._check(data)
+            # let in is what was asked for, a mower that's quiet right now is taken up once it talks
+            if not errors or errors == {"base": "no_mower"}:
+                return self.async_update_reload_and_abort(entry, data=data)
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(_login(user_input or {CONF_USERNAME: entry.data.get(CONF_USERNAME)})),
+            errors=errors,
+            description_placeholders={"name": entry.title},
         )
 
 

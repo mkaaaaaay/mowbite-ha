@@ -104,6 +104,40 @@ async def test_reconfigure_onto_another_mower(hass: HomeAssistant, probe: AsyncM
     assert result["reason"] == "already_configured"
 
 
+async def test_reauth(hass: HomeAssistant, probe: AsyncMock) -> None:
+    where = {CONF_HOST: "192.168.2.50", CONF_PORT: 1883, CONF_PREFIX: ""}
+    entry = MockConfigEntry(domain=DOMAIN, title="Tron", unique_id="192.168.2.50:1883/", data=where)
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "reauth_confirm")
+    assert result["description_placeholders"]["name"] == "Tron"
+
+    # a login the mower turns down is asked for again
+    probe.side_effect = InvalidAuth
+    wrong = {CONF_USERNAME: "ha-abc", CONF_PASSWORD: "wrong"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], wrong)
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data == where
+
+    # let in while the mower says nothing right now: the login is right
+    probe.side_effect = NoMower
+    login = {CONF_USERNAME: "ha-abc", CONF_PASSWORD: "right"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], login)
+    await hass.async_block_till_done()
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reauth_successful")
+    assert entry.data == {**where, **login}
+    probe.assert_awaited_with("192.168.2.50", 1883, "ha-abc", "right", "")
+
+    # the mower's login switched off again: both left empty
+    probe.side_effect = None
+    result = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.data == where
+    probe.assert_awaited_with("192.168.2.50", 1883, None, None, "")
+
+
 async def test_the_same_mower_under_another_name(hass: HomeAssistant, probe: AsyncMock) -> None:
     """Set up by its host name, now by its IP: the same broker, port and prefix is the same mower, not a second one
     with every entity and notification twice."""

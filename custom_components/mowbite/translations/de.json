@@ -2,15 +2,24 @@
   "config": {
     "abort": {
       "already_configured": "Dieser Mäher ist schon eingerichtet.",
+      "reauth_successful": "Der Zugang ist gespeichert.",
       "reconfigure_successful": "Die neuen Verbindungsdaten gelten jetzt."
     },
     "error": {
       "cannot_connect": "Dort ist kein MQTT-Broker erreichbar.",
-      "invalid_auth": "Der Broker hat Benutzername oder Passwort abgelehnt.",
+      "invalid_auth": "Der Mäher verlangt einen Login, oder der Broker hat Benutzername oder Passwort abgelehnt.",
       "no_mower": "Der Broker antwortet, aber unter diesem Präfix meldet sich kein OpenMower (15 s nichts auf robot_state/json). Prüfe das Präfix und ob OpenMower läuft.",
       "unknown": "Unerwarteter Fehler, siehe Log."
     },
     "step": {
+      "reauth_confirm": {
+        "data": {
+          "password": "Passwort",
+          "username": "Benutzername"
+        },
+        "description": "{name} lässt Home Assistant jetzt nur noch mit einem eigenen Zugang herein. Lege in der MowBite-App in den Einstellungen des Logins einen Zugang für Home Assistant an und trage ihn hier ein. Lass beide Felder leer, wenn der Login wieder ausgeschaltet ist.",
+        "title": "Login am Mäher"
+      },
       "reconfigure": {
         "data": {
           "host": "Broker-Adresse",
