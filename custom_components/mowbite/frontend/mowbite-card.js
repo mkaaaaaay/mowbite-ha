@@ -2675,7 +2675,7 @@ class MowbiteCard extends HTMLElement {
     return 5;
   }
 
-  // one of the mower's own cameras that can stream, in the app's order: ahead, the sides, the rear, then the others
+  // one of the mower's own cameras that gives MJPEG, in the app's order: ahead, the sides, the rear, then the others
   _cameraEntity() {
     const hass = this._hass;
     // the registry changes rarely, its list is kept until it does
@@ -2690,7 +2690,7 @@ class MowbiteCard extends HTMLElement {
     return (
       this._cameraIds.ids
         .map((id) => hass.states[id])
-        .filter((s) => s?.attributes.access_token)
+        .filter((s) => s?.attributes.access_token && s.attributes.protocols?.includes('mjpeg'))
         .sort((a, b) => rank(a) - rank(b) || name(a).localeCompare(name(b)))[0] ?? null
     );
   }

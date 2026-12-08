@@ -1,4 +1,4 @@
-"""The mower's cameras on MowBite OS: the live picture through Home Assistant, as MJPEG from the mower."""
+"""The mower's cameras on MowBite OS: MJPEG through Home Assistant, WebRTC from the mower straight to the browser."""
 
 from __future__ import annotations
 
@@ -6,24 +6,33 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 
 import aiohttp
 import aiomqtt
 from aiohttp import web
-from homeassistant.components.camera import Camera
+from homeassistant.components.camera import (
+    Camera,
+    CameraEntityFeature,
+    WebRTCAnswer,
+    WebRTCError,
+    WebRTCSendMessage,
+)
 from homeassistant.const import CONTENT_TYPE_MULTIPART
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from webrtc_models import RTCIceCandidateInit
 
 from . import MowbiteConfigEntry
 from .asked import Asked
 from .const import DOMAIN
 from .entity import MowbiteEntity, unique_id
 from .mower import CannotConnect, RpcError
+from .whep import Whep
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,9 +49,12 @@ REFUSED_FOR = 10
 TIMEOUT = 10
 # a stream runs as long as someone watches, only connecting and each read have a limit
 STREAM_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=TIMEOUT, sock_read=TIMEOUT)
-# the protocol passed on here, and its content type
-PROTOCOL = "mjpeg"
-MJPEG = "multipart/x-mixed-replace"
+# the protocols passed on, the first one a camera has is used: MJPEG comes through Home Assistant also away from home,
+# WebRTC is smooth but only where the browser reaches the mower itself
+MJPEG = "mjpeg"
+WEBRTC = "webrtc"
+PROTOCOLS = (MJPEG, WEBRTC)
+MULTIPART = "multipart/x-mixed-replace"
 BOUNDARY = "frame"
 # a part bigger than this is no picture of these cameras
 MAX_PICTURE = 8 * 1024 * 1024
@@ -157,7 +169,7 @@ class Feed:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture") from err
         # only a stream of pictures is read, whatever else the address gives is not
-        if response.status != 200 or not response.headers.get("Content-Type", "").startswith(MJPEG):
+        if response.status != 200 or not response.headers.get("Content-Type", "").startswith(MULTIPART):
             response.close()
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture")
         return response
@@ -206,30 +218,40 @@ class MowbiteCamera(MowbiteEntity, Camera):
         self._cameras = cameras
         self._id = camera_id
         self._attr_name = name or camera_id
-        self._feed = Feed(hass, entry, self._async_url)
+        self._feed = Feed(hass, entry, partial(self._async_url, MJPEG))
+        # the viewers' WebRTC sessions with the mower, by Home Assistant's session id
+        self._sessions: dict[str, Whep] = {}
 
     @property
     def _info(self) -> dict[str, Any] | None:
         return found(self._cameras).get(self._id)
 
     @property
+    def _protocols(self) -> list[Any]:
+        protocols = (self._info or {}).get("protocols")
+        return protocols if isinstance(protocols, list) else []
+
+    @property
+    def _protocol(self) -> str | None:
+        """How this camera's picture is passed on, None when it has nothing that can be."""
+        protocols = self._protocols
+        return next((protocol for protocol in PROTOCOLS if protocol in protocols), None)
+
+    @property
+    def supported_features(self) -> CameraEntityFeature:
+        # with STREAM Home Assistant's views play WebRTC, without it MJPEG
+        return CameraEntityFeature.STREAM if self._protocol == WEBRTC else CameraEntityFeature(0)
+
+    @property
     def available(self) -> bool:
-        # passed on here is MJPEG, a camera that only gives WebRTC can't be shown
-        info = self._info or {}
-        protocols = info.get("protocols")
-        return (
-            self.mower.available
-            and info.get("available") is True
-            and isinstance(protocols, list)
-            and PROTOCOL in protocols
-        )
+        return self.mower.available and (self._info or {}).get("available") is True and self._protocol is not None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         info = self._info
         if info is None:
             return None
-        return {key: info.get(key) for key in ("kind", "position", "width", "height", "detections")}
+        return {key: info.get(key) for key in ("kind", "position", "width", "height", "detections", "protocols")}
 
     @callback
     def _update(self) -> None:
@@ -237,10 +259,17 @@ class MowbiteCamera(MowbiteEntity, Camera):
             self._attr_name = _name(info) or self._id
         self.async_write_ha_state()
 
-    async def _async_url(self) -> str:
-        """The address of one stream of this camera, to be connected to within a few seconds."""
+    async def async_will_remove_from_hass(self) -> None:
+        for session_id in list(self._sessions):
+            self.close_webrtc_session(session_id)
+        await super().async_will_remove_from_hass()
+
+    async def _async_url(self, protocol: str) -> str:
+        """The address of one stream of this camera in protocol, to be connected to within a few seconds."""
+        if protocol not in self._protocols:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_refused")
         try:
-            result = await self.mower.async_rpc(CAMERA_STREAM, {"id": self._id, "protocol": PROTOCOL})
+            result = await self.mower.async_rpc(CAMERA_STREAM, {"id": self._id, "protocol": protocol})
         except RpcError as err:
             reason = err.data.get("reason") if isinstance(err.data, dict) else None
             key = "camera_busy" if reason == "CAMERA_BUSY" else "camera_refused"
@@ -251,6 +280,31 @@ class MowbiteCamera(MowbiteEntity, Camera):
         if not isinstance(url, str) or not url.startswith(("http://", "https://")):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_refused")
         return url
+
+    async def async_handle_async_webrtc_offer(
+        self, offer_sdp: str, session_id: str, send_message: WebRTCSendMessage
+    ) -> None:
+        # known before the mower is asked, the browser's candidates come meanwhile
+        session = self._sessions[session_id] = Whep(async_get_clientsession(self.hass), offer_sdp)
+        try:
+            answer = await session.async_answer(await self._async_url(WEBRTC))
+        except HomeAssistantError as err:
+            self._sessions.pop(session_id, None)
+            send_message(WebRTCError("webrtc_offer_failed", str(err)))
+            return
+        if session_id in self._sessions:
+            send_message(WebRTCAnswer(answer))
+            # the browser starts with the answer, its candidates of before follow
+            await session.async_flush()
+
+    async def async_on_webrtc_candidate(self, session_id: str, candidate: RTCIceCandidateInit) -> None:
+        if (session := self._sessions.get(session_id)) is not None:
+            await session.async_candidate(candidate)
+
+    @callback
+    def close_webrtc_session(self, session_id: str) -> None:
+        if (session := self._sessions.pop(session_id, None)) is not None:
+            self.hass.async_create_background_task(session.async_close(), "mowbite webrtc close")
 
     async def handle_async_mjpeg_stream(self, request: web.Request) -> web.StreamResponse | None:
         try:

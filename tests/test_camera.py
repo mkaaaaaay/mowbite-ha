@@ -2,24 +2,39 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
-from homeassistant.components.camera import async_get_image
+from homeassistant.components.camera import CameraEntityFeature, async_get_image
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
+from webrtc_models import RTCIceCandidateInit
 
 from custom_components.mowbite.mower import Mower, RpcError
+from custom_components.mowbite.whep import Whep, fragment
 
 from .conftest import ROBOT_STATE, send
 from .test_planning import PLANNER_ANSWERS, FakeRpc, setup_mower
 
 FRONT = "camera.openmower_front"
 REAR = "camera.openmower_rear"
+STEREO = "camera.openmower_stereo"
 URL = "http://192.168.2.50:8889/mjpeg/front?token=abc"
+WHEP = "http://192.168.2.50:8889/stereo/whep?t=abc"
+SESSION = "http://192.168.2.50:8889/stereo/whep/s1"
+OFFER = (
+    "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1\r\n"
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:uf\r\na=ice-pwd:pw\r\na=mid:0\r\na=recvonly\r\n"
+    "m=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:uf\r\na=ice-pwd:pw\r\na=mid:1\r\na=recvonly\r\n"
+)
+ANSWER = "v=0\r\no=- 3 4 IN IP4 192.168.2.50\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:1\r\n"
+CANDIDATE = "candidate:1 1 udp 2122260223 192.168.2.10 54321 typ host"
+ICE = RTCIceCandidateInit(CANDIDATE, sdp_mid="1", sdp_m_line_index=1)
 PICTURE = b"\xff\xd8\xff\xe0 a picture \xff\xd9"
 HEADERS = {"Content-Type": "multipart/x-mixed-replace; boundary=frame"}
 
@@ -69,14 +84,25 @@ def mjpeg(*pictures: bytes) -> bytes:
     return body
 
 
+def stream(params: dict[str, Any]) -> dict[str, Any]:
+    url = WHEP if params["protocol"] == "webrtc" else URL
+    return {"url": url, "protocol": params["protocol"], "expires": 2000000000, "detections": True}
+
+
 def answers(**more: Any) -> dict[str, Any]:
     methods = [*PLANNER_ANSWERS["rpc.methods"], "camera.list", "camera.stream"]
-    stream = {"url": URL, "protocol": "mjpeg", "expires": 2000000000, "detections": True}
     return {**PLANNER_ANSWERS, "rpc.methods": methods, "camera.list": CAMERAS, "camera.stream": stream, **more}
 
 
 def streams(rpc: FakeRpc) -> list[Any]:
     return [params for method, params in rpc.calls if method == "camera.stream"]
+
+
+def mower_whep(aioclient_mock: AiohttpClientMocker, **post: Any) -> None:
+    """The mower's WHEP: the offer answered (or as post says), its session taking candidates and ending."""
+    aioclient_mock.post(WHEP, **(post or {"status": 201, "text": ANSWER, "headers": {"Location": "/stereo/whep/s1"}}))
+    aioclient_mock.patch(SESSION, status=204)
+    aioclient_mock.delete(SESSION, status=200)
 
 
 async def test_a_camera_for_each_the_mower_has(
@@ -88,10 +114,15 @@ async def test_a_camera_for_each_the_mower_has(
     assert front.attributes["friendly_name"] == "OpenMower Front"
     assert front.attributes["position"] == "front"
     assert front.attributes["kind"] == "obstacle"
+    # MJPEG through Home Assistant, also away from home
+    assert front.attributes["supported_features"] == 0
     # one that can't stream right now
     assert hass.states.get(REAR).state == STATE_UNAVAILABLE
-    # one that only gives WebRTC
-    assert hass.states.get("camera.openmower_stereo").state == STATE_UNAVAILABLE
+    # one that only gives WebRTC plays it
+    stereo = hass.states.get(STEREO)
+    assert stereo.state == "idle"
+    assert stereo.attributes["supported_features"] == CameraEntityFeature.STREAM
+    assert stereo.attributes["protocols"] == ["webrtc"]
 
 
 async def test_openmower_has_none(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
@@ -241,3 +272,126 @@ async def test_kept_while_the_mower_is_off(hass: HomeAssistant, entry: MockConfi
     send(mower, "robot_state/json", ROBOT_STATE)
     await hass.async_block_till_done()
     assert hass.states.get(FRONT).state == "idle"
+
+
+async def test_webrtc_from_the_mower_to_the_browser(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    no_connection: None,
+    aioclient_mock: AiohttpClientMocker,
+    hass_ws_client: Any,
+) -> None:
+    mower_whep(aioclient_mock)
+    rpc = FakeRpc(answers())
+    await setup_mower(hass, entry, rpc)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "camera/webrtc/offer", "entity_id": STEREO, "offer": OFFER})
+    assert (await client.receive_json())["success"]
+    session = (await client.receive_json())["event"]
+    assert session["type"] == "session"
+    assert (await client.receive_json())["event"] == {"type": "answer", "answer": ANSWER}
+    assert streams(rpc) == [{"id": "stereo", "protocol": "webrtc"}]
+    method, url, data, headers = aioclient_mock.mock_calls[0]
+    assert (method.upper(), str(url), data, headers["Content-Type"]) == ("POST", WHEP, OFFER, "application/sdp")
+
+    # the browser's candidates go to its session at the mower
+    candidate = {"candidate": CANDIDATE, "sdpMid": "1", "sdpMLineIndex": 1}
+    await client.send_json(
+        {"id": 2, "type": "camera/webrtc/candidate", "entity_id": STEREO, "session_id": session["session_id"]}
+        | {"candidate": candidate}
+    )
+    assert (await client.receive_json())["success"]
+    method, url, data, headers = aioclient_mock.mock_calls[1]
+    assert (method.upper(), str(url), headers["Content-Type"]) == ("PATCH", SESSION, "application/trickle-ice-sdpfrag")
+    assert data == fragment(OFFER, ICE)
+
+    # the viewer leaves: the session at the mower ends, its place is free again
+    await client.send_json({"id": 3, "type": "unsubscribe_events", "subscription": 1})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    method, url, *_ = aioclient_mock.mock_calls[2]
+    assert (method.upper(), str(url)) == ("DELETE", SESSION)
+
+
+async def test_webrtc_busy(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    no_connection: None,
+    aioclient_mock: AiohttpClientMocker,
+    hass_ws_client: Any,
+) -> None:
+    def busy(params: Any) -> Any:
+        raise RpcError("Busy", -32600, {"event": "CAMERA_REFUSED", "reason": "CAMERA_BUSY"})
+
+    await setup_mower(hass, entry, FakeRpc(answers(**{"camera.stream": busy})))
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "camera/webrtc/offer", "entity_id": STEREO, "offer": OFFER})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"]["type"] == "session"
+    error = (await client.receive_json())["event"]
+    assert (error["type"], error["code"]) == ("error", "webrtc_offer_failed")
+    assert not aioclient_mock.mock_calls
+
+
+async def test_no_mjpeg_of_a_webrtc_camera(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    no_connection: None,
+    aioclient_mock: AiohttpClientMocker,
+    hass_client: Any,
+) -> None:
+    rpc = FakeRpc(answers())
+    await setup_mower(hass, entry, rpc)
+    with pytest.raises(HomeAssistantError):
+        await async_get_image(hass, STEREO)
+    client = await hass_client()
+    assert (await client.get(f"/api/camera_proxy_stream/{STEREO}")).status == 503
+    # the mower isn't asked for what it doesn't have
+    assert not streams(rpc)
+    assert not aioclient_mock.mock_calls
+
+
+async def test_candidates_before_the_answer(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    answered = asyncio.Event()
+
+    async def later(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        await answered.wait()
+        return AiohttpClientMockResponse(method, url, status=201, text=ANSWER, headers={"Location": "/stereo/whep/s1"})
+
+    mower_whep(aioclient_mock, side_effect=later)
+    http = async_get_clientsession(hass)
+
+    # passed on once the browser has the answer
+    session = Whep(http, OFFER)
+    task = hass.async_create_task(session.async_answer(WHEP))
+    await asyncio.sleep(0)
+    await session.async_candidate(ICE)
+    assert len(aioclient_mock.mock_calls) == 1
+    answered.set()
+    assert await task == ANSWER
+    assert len(aioclient_mock.mock_calls) == 1
+    await session.async_flush()
+    assert [call[0].upper() for call in aioclient_mock.mock_calls] == ["POST", "PATCH"]
+
+    # a viewer that left while the mower answered: its session there ends at once
+    aioclient_mock.mock_calls.clear()
+    answered.clear()
+    session = Whep(http, OFFER)
+    task = hass.async_create_task(session.async_answer(WHEP))
+    await asyncio.sleep(0)
+    await session.async_candidate(ICE)
+    await session.async_close()
+    answered.set()
+    await task
+    assert [call[0].upper() for call in aioclient_mock.mock_calls] == ["POST", "DELETE"]
+
+
+def test_fragment() -> None:
+    assert fragment(OFFER, RTCIceCandidateInit(CANDIDATE, sdp_mid="1")) == (
+        f"a=ice-ufrag:uf\r\na=ice-pwd:pw\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:1\r\na={CANDIDATE}\r\n"
+    )
+    # by its place when the browser names no mid
+    assert "a=mid:0" in fragment(OFFER, RTCIceCandidateInit(CANDIDATE))
+    # one of a media the offer doesn't have
+    assert fragment(OFFER, RTCIceCandidateInit(CANDIDATE, sdp_mid="7")) is None
+    assert fragment(OFFER, RTCIceCandidateInit(CANDIDATE, sdp_m_line_index=5)) is None
