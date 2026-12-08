@@ -743,8 +743,8 @@ const MAP_STYLE = `
     touch-action: none;
   }
 
-  /* bigger than the map by OVERSCAN on each side, moved with a transform (see setView) */
-  .map svg {
+  /* each layer, bigger than the map by OVERSCAN on each side, moved with a transform (see setView) */
+  .map .svg {
     display: block;
     position: absolute;
     left: -50%;
@@ -755,7 +755,7 @@ const MAP_STYLE = `
     cursor: grab;
   }
 
-  .map svg * {
+  .map .svg * {
     vector-effect: non-scaling-stroke;
   }
 
