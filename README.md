@@ -238,12 +238,18 @@ While a mower with a camera mows (MowBite OS), the card shows a camera's live pi
 looking ahead first, then to the sides and the rear, and nothing of it otherwise or while the page is in the
 background. A tap opens the camera in Home Assistant.
 
+New in 0.8.5: with several mowers, one card can show each of them. Under "Other mowers to switch to in the card" pick
+the others, the card then has a list at its top to switch, like the app's. Each browser keeps its own pick. The
+mower's values you added to the status follow the mower picked, one it doesn't have is left out.
+
 <details>
 <summary><b>The card in YAML</b></summary>
 
 ```yaml
 type: custom:mowbite-card
 entity: lawn_mower.openmower
+mowers:            # other mowers to switch to at the top of the card, each browser keeps its pick
+  - lawn_mower.second_mower
 map: integration   # integration, app, auto (while it drives), always or never
 map_style: app     # app (as set in MowBite), plain or garden
 map_height: 260    # pixels, leave it out for a square map like in the app

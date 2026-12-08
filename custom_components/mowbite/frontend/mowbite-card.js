@@ -195,6 +195,27 @@ const STYLE = `
     font-size: 14px;
   }
 
+  /* the app's mower switch: which of the card's mowers it shows */
+  .mowerSwitch {
+    grid-column: 1 / -1;
+    justify-self: start;
+    max-width: 100%;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    background: var(--card);
+    color: var(--foreground);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .mowerSwitch option {
+    background: var(--background);
+    color: var(--foreground);
+  }
+
   /* a phone has less room than the app gets: a bit less padding so four buttons still fit */
   @container card (max-width: 420px) {
     .status,
@@ -2531,6 +2552,9 @@ class Dashboard {
   }
 }
 
+// which of a card's mowers this browser looks at, kept under the card's own mower
+const PICKED_KEY = 'mowbite-mower:';
+
 class MowbiteCard extends HTMLElement {
   // the editor in Home Assistant's own form fields, with this mower's entities to tick for the status
   static async getConfigElement() {
@@ -2584,17 +2608,51 @@ class MowbiteCard extends HTMLElement {
     this._map = null;
   }
 
+  // the card's mowers: its own first, then the others to switch to
+  _mowers(config = this._given) {
+    return [...new Set([config.entity, ...(Array.isArray(config.mowers) ? config.mowers : [])])].filter(Boolean);
+  }
+
+  // another of the card's mowers, shown from now on in this browser
+  _pick(entity) {
+    // without storage the pick holds until the page is loaded again
+    this._pickedNow = entity;
+    try {
+      localStorage.setItem(PICKED_KEY + this._given.entity, entity);
+    } catch {
+      // kept in _pickedNow then
+    }
+    this.setConfig(this._given);
+  }
+
   setConfig(config) {
     if (!config || !config.entity) throw new Error('entity: the MowBite lawn mower, e.g. lawn_mower.openmower');
-    const changed = this._config && this._config.entity !== config.entity;
-    this._config = {theme: 'frost', map: 'integration', status: true, today: true, leftovers: true, blur: true, ...config};
+    // _config.entity is the mower shown: the one picked in this browser among the card's mowers, else its own
+    let picked = this._pickedNow;
+    try {
+      picked = localStorage.getItem(PICKED_KEY + config.entity) ?? picked;
+    } catch {
+      // the card's own mower then
+    }
+    const entity = this._mowers(config).includes(picked) ? picked : config.entity;
+    const changed = this._config && this._config.entity !== entity;
+    this._given = config;
+    this._config = {theme: 'frost', map: 'integration', status: true, today: true, leftovers: true, blur: true, ...config, entity};
     if (changed) {
       this._unsubscribe();
+      // nothing of the mower shown before goes on, a waiting skip or a question asked included
+      this._stopSkip();
+      this._confirmReset = false;
+      this._confirmStop = false;
+      this._leftovers = {};
+      this._pose = null;
       this._data = null;
+      this._error = null;
       this._mapData = null;
       this._track = null;
     }
     this._built = false;
+    this._items = null;
     if (changed) {
       this._stopDashboard();
       this._art?.listeners.delete(this._onArt);
@@ -2606,11 +2664,11 @@ class MowbiteCard extends HTMLElement {
   }
 
   set hass(hass) {
-    const first = !this._hass;
-    // an entity shown in the status changed: drawn again
-    const own = (this._config?.entities ?? []).map((item) => (typeof item === 'string' ? item : item?.entity));
-    const moved = !first && this._built && own.some((id) => id && this._hass.states[id] !== hass.states[id]);
+    const before = this._hass;
+    const first = !before;
     this._hass = hass;
+    // an entity shown in the status changed: drawn again
+    const moved = !first && this._built && this._statusItems().some((item) => before.states[item.entity] !== hass.states[item.entity]);
     if (moved) this._update();
     if (this._app && this._langSet !== this._lang) {
       this._app.setLanguage(this._lang);
@@ -2733,20 +2791,32 @@ class MowbiteCard extends HTMLElement {
   async _subscribe() {
     if (this._unsub || this._subscribing || !this._hass || !this._config || !this.isConnected) return;
     this._subscribing = true;
+    const entity = this._config.entity;
+    let unsub;
+    let error;
     try {
-      this._unsub = await this._hass.connection.subscribeMessage((data) => this._onData(data), {
+      unsub = await this._hass.connection.subscribeMessage((data) => this._onData(data), {
         type: 'mowbite/subscribe',
-        entity_id: this._config.entity,
+        entity_id: entity,
       });
-      this._error = null;
     } catch (err) {
-      this._error = err?.code === 'not_found' ? this._t('Not a MowBite mower: {entity}', {entity: this._config.entity}) : err?.message || String(err);
+      error = err;
+    } finally {
+      this._subscribing = false;
+    }
+    // another mower picked while this one was asked for: asked again for that one
+    if (entity !== this._config?.entity) {
+      unsub?.().catch(() => {});
+      this._subscribe();
+    } else if (error) {
+      this._error = error?.code === 'not_found' ? this._t('Not a MowBite mower: {entity}', {entity}) : error?.message || String(error);
       this._update();
       // the integration may still be starting
       clearTimeout(this._retry);
       this._retry = setTimeout(() => this._subscribe(), 10000);
-    } finally {
-      this._subscribing = false;
+    } else {
+      this._unsub = unsub;
+      this._error = null;
     }
   }
 
@@ -2948,6 +3018,7 @@ class MowbiteCard extends HTMLElement {
       <ha-card>
         <div class="mb frost">
           <div class="page">
+            <select class="mowerSwitch" hidden></select>
             <p class="message dim" hidden></p>
             <section class="status" hidden>
               <div class="statusTop">
@@ -3001,6 +3072,7 @@ class MowbiteCard extends HTMLElement {
           </div>
         </div>
       </ha-card>`;
+    this.shadowRoot.querySelector('.mowerSwitch').addEventListener('change', (ev) => this._pick(ev.target.value));
     this.shadowRoot.querySelector('.page').addEventListener('click', (ev) => {
       const button = ev.target.closest('button');
       if (button && !button.disabled && button.dataset.button) this._press(button.dataset.button);
@@ -3199,6 +3271,45 @@ class MowbiteCard extends HTMLElement {
       .sort((a, b) => rank(a.id) - rank(b.id) || a.label.localeCompare(b.label));
   }
 
+  // the card's mowers to pick from by their names, there once it has more than one that Home Assistant knows. written
+  // anew only when they changed: an open list would close
+  _showMowers(select) {
+    const mowers = this._mowers()
+      .filter((id) => this._hass?.states[id])
+      .map((id) => [id, this._hass.states[id].attributes.friendly_name ?? id]);
+    select.hidden = mowers.length < 2;
+    const key = JSON.stringify(mowers);
+    if (select.dataset.key !== key) {
+      select.dataset.key = key;
+      select.replaceChildren(...mowers.map(([id, name]) => new Option(name, id)));
+      select.setAttribute('aria-label', this._t('Mower'));
+    }
+    select.value = this._config.entity;
+  }
+
+  // the entities of the status as {entity, name?}. with another mower picked, those of the card's own mower become
+  // that mower's of the same kind, one it doesn't have is left out. kept until the registry or the config changes
+  _statusItems() {
+    const hass = this._hass;
+    if (this._items && this._items.entities === hass?.entities) return this._items.items;
+    const mower = this._config.entity;
+    const own = this._given.entity;
+    const ownDevice = hass?.entities?.[own]?.device_id;
+    let items = (this._config.entities ?? []).map((item) => (typeof item === 'string' ? {entity: item} : item)).filter((item) => item?.entity);
+    if (mower !== own && ownDevice) {
+      const theirs = mowerDeviceEntities(hass, mower);
+      items = items.flatMap((item) => {
+        const entry = hass.entities[item.entity];
+        if (entry?.device_id !== ownDevice) return [item];
+        const domain = `${item.entity.split('.')[0]}.`;
+        const same = theirs.filter((e) => entry.translation_key && e.translation_key === entry.translation_key && e.entity_id.startsWith(domain));
+        return same.length === 1 ? [{...item, entity: same[0].entity_id}] : [];
+      });
+    }
+    this._items = {entities: hass?.entities, items};
+    return items;
+  }
+
   // Home Assistant entities the card shows in the status too (entities:), an entity id or {entity, name}, in Home
   // Assistant's own words and units, only while they have a value, the mower's ones that only say something while it
   // drives or charges only then. a tap opens it
@@ -3211,9 +3322,8 @@ class MowbiteCard extends HTMLElement {
       if (entry?.platform !== 'mowbite') return true;
       return !(WHILE_DRIVING.has(entry.translation_key) && !driving) && !(WHILE_CHARGING.has(entry.translation_key) && !charging);
     };
-    return (this._config.entities ?? [])
-      .map((item) => (typeof item === 'string' ? {entity: item} : item))
-      .filter((item) => item?.entity && this._hass?.states[item.entity])
+    return this._statusItems()
+      .filter((item) => this._hass?.states[item.entity])
       .filter((item) => !['unknown', 'unavailable', ''].includes(this._hass.states[item.entity].state) && meaningful(item.entity))
       .map((item) => {
         const st = this._hass.states[item.entity];
@@ -3276,6 +3386,7 @@ class MowbiteCard extends HTMLElement {
     const dash = this._dash;
     const app = this._app;
 
+    this._showMowers($('.mowerSwitch'));
     if (this._error || !state) {
       message.hidden = false;
       message.textContent = this._error ?? (data?.connected ? this._t('waiting for the mower…') : this._t('connecting…'));
@@ -3567,6 +3678,7 @@ class MowbiteCard extends HTMLElement {
 // the editor's words in German, by their English
 const EDITOR_DE = {
   Mower: 'Mäher',
+  'Other mowers to switch to in the card': 'Weitere Mäher zum Umschalten in der Karte',
   Look: 'Aussehen',
   Map: 'Karte',
   "Map style (garden without the MowBite address: pictures by the areas' names)":
@@ -3694,6 +3806,7 @@ class MowbiteCardEditor extends HTMLElement {
     this._form.hass = this._hass;
     this._form.schema = [
       {name: 'entity', required: true, selector: {entity: {domain: 'lawn_mower', integration: 'mowbite'}}},
+      {name: 'mowers', selector: {entity: {multiple: true, domain: 'lawn_mower', integration: 'mowbite'}}},
       {
         name: 'theme',
         selector: select([
@@ -3769,6 +3882,7 @@ class MowbiteCardEditor extends HTMLElement {
       t(
         {
           entity: 'Mower',
+          mowers: 'Other mowers to switch to in the card',
           theme: 'Look',
           map: 'Map',
           map_style: "Map style (garden without the MowBite address: pictures by the areas' names)",
@@ -3795,6 +3909,7 @@ class MowbiteCardEditor extends HTMLElement {
     if (entities.length) config.entities = entities;
     else delete config.entities;
     if (!config.hide?.length) delete config.hide;
+    if (!config.mowers?.length) delete config.mowers;
     this._config = config;
     this.dispatchEvent(new CustomEvent('config-changed', {detail: {config}, bubbles: true, composed: true}));
   }

@@ -108,6 +108,48 @@ map.pose = {x: 0, y: 0, heading: 0};
 map.drawMower();
 check('mower icon', map.mower.querySelector('.mower') && !html(), map.mower.innerHTML);
 
+// the mower switch: the card's mowers by their names, the status entities of its own mower become the picked one's
+const entry = (entity_id, device_id, translation_key) => [entity_id, {entity_id, device_id, platform: 'mowbite', translation_key}];
+const ids = ['lawn_mower.a', 'lawn_mower.b', 'sensor.a_volts', 'sensor.b_volts', 'sensor.a_only', 'sensor.else'];
+const hass = {
+  // nothing answers here
+  callWS: () => new Promise(() => {}),
+  states: Object.fromEntries(ids.map((id) => [id, {entity_id: id, state: '1', attributes: {friendly_name: id === 'lawn_mower.b' ? evil : id}}])),
+  entities: Object.fromEntries([
+    entry('lawn_mower.a', 'A'),
+    entry('lawn_mower.b', 'B'),
+    entry('sensor.a_volts', 'A', 'battery_voltage'),
+    entry('sensor.b_volts', 'B', 'battery_voltage'),
+    entry('sensor.a_only', 'A', 'rain'),
+    entry('sensor.else', 'X', 'battery_voltage'),
+  ]),
+};
+const cardConfig = {entity: 'lawn_mower.a', mowers: ['lawn_mower.b', 'lawn_mower.gone'], entities: ['sensor.a_volts', {entity: 'sensor.a_only', name: 'only'}, 'sensor.else']};
+const shown = (card) => [card._config.entity, card._statusItems().map((item) => item.entity).join()].join(' ');
+localStorage.removeItem(PICKED_KEY + 'lawn_mower.a');
+defineCard();
+const card = document.createElement('mowbite-card');
+card.hass = hass;
+card.setConfig(cardConfig);
+let pick = card.shadowRoot.querySelector('.mowerSwitch');
+check('mower switch', !pick.hidden && pick.value === 'lawn_mower.a' && [...pick.options].map((o) => o.value).join() === 'lawn_mower.a,lawn_mower.b', pick.outerHTML);
+check('mower switch: a name is text', pick.options[1].text === evil && !card.shadowRoot.querySelector('img[src=x]'), pick.innerHTML);
+check('mower switch: its own mower', shown(card) === 'lawn_mower.a sensor.a_volts,sensor.a_only,sensor.else', shown(card));
+card._toggleSkip('skip_area');
+const waiting = card._skip?.name;
+pick.value = 'lawn_mower.b';
+pick.dispatchEvent(new Event('change'));
+pick = card.shadowRoot.querySelector('.mowerSwitch');
+check('mower switch: picked', pick.value === 'lawn_mower.b' && shown(card) === 'lawn_mower.b sensor.b_volts,sensor.else', shown(card));
+check('mower switch: a waiting skip stays with the mower before', waiting === 'skip_area' && card._skip === null && card._skipTimer === null, waiting + ' ' + JSON.stringify(card._skip));
+const again = document.createElement('mowbite-card');
+again.hass = hass;
+again.setConfig(cardConfig);
+check('mower switch: kept in this browser', again._config.entity === 'lawn_mower.b', again._config.entity);
+again.setConfig({entity: 'lawn_mower.a'});
+check('mower switch: only among the card\\'s mowers', again._config.entity === 'lawn_mower.a' && again.shadowRoot.querySelector('.mowerSwitch').hidden, again._config.entity);
+localStorage.removeItem(PICKED_KEY + 'lawn_mower.a');
+
 // handlers run when the browser gets to them
 await new Promise((resolve) => setTimeout(resolve, 300));
 check('nothing ran', window.hit === undefined, window.hit);
