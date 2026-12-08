@@ -125,6 +125,14 @@
     },
     {
      "when": {
+      "state": "MANUAL_MOWING"
+     },
+     "en": "Mowing by hand",
+     "with_reason": false,
+     "de": "Handmähen läuft"
+    },
+    {
+     "when": {
       "state": {
        "present": true
       }
@@ -520,14 +528,6 @@
   "REMOTE_STOP": {
    "severity": "warning",
    "variants": [
-    {
-     "when": {
-      "from_app": true
-     },
-     "en": "Emergency stop sent from the app",
-     "with_reason": false,
-     "de": "Notaus aus der App ausgelöst"
-    },
     {
      "en": "Emergency stop sent over the network",
      "with_reason": false,
@@ -1007,6 +1007,62 @@
     }
    ]
   },
+  "MANUAL_MOWING_REFUSED": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "reason": "BLADE_NOT_ALLOWED"
+     },
+     "en": "Blade not switched on",
+     "de": "Messer nicht eingeschaltet"
+    },
+    {
+     "when": {
+      "reason": "BLADE_HELD"
+     },
+     "en": "Blade not switched on",
+     "de": "Messer nicht eingeschaltet"
+    },
+    {
+     "when": {
+      "reason": "BUSY"
+     },
+     "en": "Mowing by hand not started",
+     "de": "Handmähen nicht gestartet"
+    },
+    {
+     "when": {
+      "reason": "ALREADY_THERE"
+     },
+     "en": "Mowing by hand not started",
+     "severity": "info",
+     "de": "Handmähen nicht gestartet"
+    },
+    {
+     "en": "Not done",
+     "de": "Nicht ausgeführt"
+    }
+   ]
+  },
+  "MANUAL_BLADE_ON": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Blade on, mowing by hand",
+     "de": "Messer an, Handmähen"
+    }
+   ]
+  },
+  "MANUAL_BLADE_OFF": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Blade off, mowing by hand",
+     "de": "Messer aus, Handmähen"
+    }
+   ]
+  },
   "CAMERA_REFUSED": {
    "severity": "info",
    "variants": [
@@ -1147,6 +1203,146 @@
     {
      "en": "Obstacle detection can't see",
      "de": "Hinderniserkennung sieht nichts"
+    }
+   ]
+  },
+  "REVERSING_WITHOUT_SIGHT": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "reason": "TOO_DARK"
+     },
+     "en": "Driving backwards, obstacle detection off (too dark)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (zu dunkel)"
+    },
+    {
+     "when": {
+      "reason": "TOO_BRIGHT"
+     },
+     "en": "Driving backwards, obstacle detection off (too bright)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (zu hell)"
+    },
+    {
+     "when": {
+      "reason": "COVERED"
+     },
+     "en": "Driving backwards, obstacle detection off (lens covered)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (Linse verdeckt)"
+    },
+    {
+     "when": {
+      "reason": "NO_SIGNAL"
+     },
+     "en": "Driving backwards, obstacle detection off (no picture)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (kein Bild)"
+    },
+    {
+     "when": {
+      "reason": "NO_POSE"
+     },
+     "en": "Driving backwards, obstacle detection off (heading not known yet)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (Richtung noch unbekannt)"
+    },
+    {
+     "when": {
+      "reason": "TOO_HOT"
+     },
+     "en": "Driving backwards, obstacle detection off (too hot)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (zu heiß)"
+    },
+    {
+     "when": {
+      "reason": "SELF_TEST"
+     },
+     "en": "Driving backwards, obstacle detection off (self-test)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (Selbsttest)"
+    },
+    {
+     "when": {
+      "reason": "LOCKED_AFTER_CRASH"
+     },
+     "en": "Driving backwards, obstacle detection off (camera locked)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (Kamera gesperrt)"
+    },
+    {
+     "en": "Driving backwards, obstacle detection off",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus"
+    }
+   ]
+  },
+  "STUCK": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "OUTSIDE",
+      "escape_result": "freed",
+      "escape_way": "ahead"
+     },
+     "en": "No room to set off, moved ahead to get free",
+     "with_reason": false,
+     "de": "Kein Platz zum Losfahren, nach vorn freigefahren"
+    },
+    {
+     "when": {
+      "reason": "OUTSIDE",
+      "escape_result": "freed",
+      "escape_way": "left"
+     },
+     "en": "No room to set off, moved ahead to the left to get free",
+     "with_reason": false,
+     "de": "Kein Platz zum Losfahren, nach vorn links freigefahren"
+    },
+    {
+     "when": {
+      "reason": "OUTSIDE",
+      "escape_result": "freed",
+      "escape_way": "right"
+     },
+     "en": "No room to set off, moved ahead to the right to get free",
+     "with_reason": false,
+     "de": "Kein Platz zum Losfahren, nach vorn rechts freigefahren"
+    },
+    {
+     "when": {
+      "reason": "OUTSIDE",
+      "escape_result": "freed",
+      "escape_way": "back"
+     },
+     "en": "No room to set off, moved back to get free",
+     "with_reason": false,
+     "de": "Kein Platz zum Losfahren, rückwärts freigefahren"
+    },
+    {
+     "when": {
+      "reason": "OUTSIDE",
+      "escape_result": "freed"
+     },
+     "en": "No room to set off, moved to get free",
+     "with_reason": false,
+     "de": "Kein Platz zum Losfahren, freigefahren"
+    },
+    {
+     "when": {
+      "reason": "OUTSIDE"
+     },
+     "en": "No room to set off",
+     "with_reason": false,
+     "de": "Kein Platz zum Losfahren"
+    },
+    {
+     "en": "Stuck, backing out ({try}/{tries})",
+     "de": "Festgefahren, setzt zurück ({try}/{tries})"
     }
    ]
   },
@@ -1601,6 +1797,87 @@
      "de": "Reste bereit zum Mähen"
     }
    ]
+  },
+  "AUTH_WINDOW_REQUESTED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Login: confirmation asked at the mower",
+     "de": "Login: Bestätigung am Mäher angefragt"
+    }
+   ]
+  },
+  "AUTH_REQUEST_EXPIRED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Login: not confirmed, time ran out",
+     "de": "Login: Nicht bestätigt, Zeit abgelaufen"
+    }
+   ]
+  },
+  "AUTH_WINDOW_OPENED": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Login: confirmed at the mower",
+     "de": "Login: am Mäher bestätigt"
+    }
+   ]
+  },
+  "AUTH_WINDOW_CLOSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Login: cancelled at the mower",
+     "de": "Login: am Mäher abgebrochen"
+    }
+   ]
+  },
+  "AUTH_PASSWORD_SET": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "New password for the login",
+     "de": "Neues Passwort für den Login"
+    }
+   ]
+  },
+  "AUTH_DISARMED": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Login turned off",
+     "de": "Login ausgeschaltet"
+    }
+   ]
+  },
+  "AUTH_DEVICE_ADDED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Signed in: {name}",
+     "de": "Angemeldet: {name}"
+    }
+   ]
+  },
+  "AUTH_DEVICE_REVOKED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Signed out: {name}",
+     "de": "Abgemeldet: {name}"
+    }
+   ]
+  },
+  "AUTH_REFUSED": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Login request refused",
+     "de": "Login-Anfrage abgelehnt"
+    }
+   ]
   }
  },
  "reasons": {
@@ -1611,6 +1888,29 @@
    }
   ],
   "approach_failed": [
+   {
+    "en": "no room to set off, getting free didn't help",
+    "when": {
+     "cause": "OUTSIDE",
+     "escape_result": "failed"
+    },
+    "de": "kein Platz zum Losfahren, Freifahren half nicht"
+   },
+   {
+    "en": "no room to set off, no way to get free",
+    "when": {
+     "cause": "OUTSIDE",
+     "escape_result": "none"
+    },
+    "de": "kein Platz zum Losfahren, kein Weg zum Freifahren"
+   },
+   {
+    "en": "no room to set off",
+    "when": {
+     "cause": "OUTSIDE"
+    },
+    "de": "kein Platz zum Losfahren"
+   },
    {
     "en": "approach failed",
     "de": "Anfahrt fehlgeschlagen"
@@ -1646,6 +1946,13 @@
     "de": "Marker passt nicht zur Karte"
    },
    {
+    "en": "no room to set off",
+    "when": {
+     "cause": "OUTSIDE"
+    },
+    "de": "kein Platz zum Losfahren"
+   },
+   {
     "en": "docking test refused",
     "when": {
      "cause": "TEST_START"
@@ -1674,6 +1981,13 @@
    }
   ],
   "BUSY": [
+   {
+    "en": "the mower is already doing that",
+    "when": {
+     "type": "AUTH_REFUSED"
+    },
+    "de": "der Mäher macht das gerade schon"
+   },
    {
     "en": "the mower is driving, let it stand first",
     "when": {
@@ -1890,6 +2204,13 @@
     "de": "Notaus"
    },
    {
+    "en": "emergency stop",
+    "when": {
+     "type": "MANUAL_BLADE_OFF"
+    },
+    "de": "Notaus"
+   },
+   {
     "en": "emergency stop, reset it first",
     "de": "Notaus, erst zurücksetzen"
    }
@@ -1952,6 +2273,13 @@
    }
   ],
   "STOP": [
+   {
+    "en": "mowing by hand ended",
+    "when": {
+     "type": "MANUAL_BLADE_OFF"
+    },
+    "de": "Handmähen beendet"
+   },
    {
     "en": "stopped without a command, no event told why",
     "de": "ohne Befehl angehalten, kein Ereignis nannte den Grund"
@@ -2501,8 +2829,22 @@
   ],
   "OUTSIDE": [
    {
-    "en": "outside the area it may drive in",
-    "de": "außerhalb des befahrbaren Bereichs"
+    "en": "no room to set off, getting free didn't help",
+    "when": {
+     "escape_result": "failed"
+    },
+    "de": "kein Platz zum Losfahren, Freifahren half nicht"
+   },
+   {
+    "en": "no room to set off, no way to get free",
+    "when": {
+     "escape_result": "none"
+    },
+    "de": "kein Platz zum Losfahren, kein Weg zum Freifahren"
+   },
+   {
+    "en": "no room to set off",
+    "de": "kein Platz zum Losfahren"
    }
   ],
   "TIMEOUT": [
@@ -2530,6 +2872,13 @@
     "en": "the mower didn't accept this request",
     "when": {
      "type": "UPDATE_REFUSED"
+    },
+    "de": "der Mäher hat diese Anfrage nicht angenommen"
+   },
+   {
+    "en": "the mower didn't accept this request",
+    "when": {
+     "type": "AUTH_REFUSED"
     },
     "de": "der Mäher hat diese Anfrage nicht angenommen"
    },
@@ -2649,6 +2998,13 @@
   ],
   "ALREADY_THERE": [
    {
+    "en": "it runs already",
+    "when": {
+     "type": "MANUAL_MOWING_REFUSED"
+    },
+    "de": "läuft schon"
+   },
+   {
     "en": "already there",
     "de": "schon da"
    }
@@ -2657,6 +3013,12 @@
    {
     "en": "no answer from the planner",
     "de": "keine Antwort vom Planer"
+   }
+  ],
+  "WHEELS_SLIPPING": [
+   {
+    "en": "wheels slipping",
+    "de": "Räder drehen durch"
    }
   ],
   "RING_FEW_POINTS": [
@@ -3036,6 +3398,12 @@
     "de": "die Kamera liefert gerade kein Bild"
    }
   ],
+  "NO_POSE": [
+   {
+    "en": "the mower doesn't know its position or heading yet",
+    "de": "der Mäher kennt seine Position oder Richtung noch nicht"
+   }
+  ],
   "TOO_DARK": [
    {
     "en": "too dark to see",
@@ -3067,6 +3435,13 @@
    }
   ],
   "DOCK_CONTACT": [
+   {
+    "en": "on the docking station's contacts",
+    "when": {
+     "type": "MANUAL_BLADE_OFF"
+    },
+    "de": "auf den Kontakten der Ladestation"
+   },
    {
     "en": "touched the docking station while mowing",
     "de": "beim Mähen die Ladestation berührt"
@@ -4071,6 +4446,116 @@
   ],
   "BLADE_NOT_ALLOWED": [
    {
+    "en": "the setup's safety check is missing or didn't pass, do it in the setup",
+    "when": {
+     "type": "MANUAL_MOWING_REFUSED",
+     "cause": "safety_measurement"
+    },
+    "de": "die Sicherheitsprüfung der Einrichtung fehlt oder ist nicht bestanden, in der Einrichtung nachholen"
+   },
+   {
+    "en": "the setup's safety check is missing or didn't pass, do it in the setup",
+    "when": {
+     "type": "MANUAL_BLADE_OFF",
+     "cause": "safety_measurement"
+    },
+    "de": "die Sicherheitsprüfung der Einrichtung fehlt oder ist nicht bestanden, in der Einrichtung nachholen"
+   },
+   {
+    "en": "no data from the blade motor",
+    "when": {
+     "type": "MANUAL_MOWING_REFUSED",
+     "cause": "telemetry"
+    },
+    "de": "keine Daten vom Messermotor"
+   },
+   {
+    "en": "no data from the blade motor",
+    "when": {
+     "type": "MANUAL_BLADE_OFF",
+     "cause": "telemetry"
+    },
+    "de": "keine Daten vom Messermotor"
+   },
+   {
+    "en": "it stands on the docking station's contacts, drive it off first",
+    "when": {
+     "type": "MANUAL_MOWING_REFUSED",
+     "cause": "dock_contact"
+    },
+    "de": "er steht auf den Kontakten der Ladestation, erst herunterfahren"
+   },
+   {
+    "en": "it stands on the docking station's contacts, drive it off first",
+    "when": {
+     "type": "MANUAL_BLADE_OFF",
+     "cause": "dock_contact"
+    },
+    "de": "er steht auf den Kontakten der Ladestation, erst herunterfahren"
+   },
+   {
+    "en": "mowing with the blade is switched off on this mower",
+    "when": {
+     "type": "MANUAL_MOWING_REFUSED",
+     "cause": "mow_with_blade"
+    },
+    "de": "Mähen mit Messer ist an diesem Mäher ausgeschaltet"
+   },
+   {
+    "en": "mowing with the blade is switched off on this mower",
+    "when": {
+     "type": "MANUAL_BLADE_OFF",
+     "cause": "mow_with_blade"
+    },
+    "de": "Mähen mit Messer ist an diesem Mäher ausgeschaltet"
+   },
+   {
+    "en": "emergency stop, reset it first",
+    "when": {
+     "type": "MANUAL_MOWING_REFUSED",
+     "cause": "emergency"
+    },
+    "de": "Notaus, erst zurücksetzen"
+   },
+   {
+    "en": "emergency stop, reset it first",
+    "when": {
+     "type": "MANUAL_BLADE_OFF",
+     "cause": "emergency"
+    },
+    "de": "Notaus, erst zurücksetzen"
+   },
+   {
+    "en": "the blade wasn't released in the setup",
+    "when": {
+     "type": "MANUAL_MOWING_REFUSED",
+     "cause": "not_released"
+    },
+    "de": "das Messer wurde bei der Einrichtung nicht freigegeben"
+   },
+   {
+    "en": "the blade wasn't released in the setup",
+    "when": {
+     "type": "MANUAL_BLADE_OFF",
+     "cause": "not_released"
+    },
+    "de": "das Messer wurde bei der Einrichtung nicht freigegeben"
+   },
+   {
+    "en": "the blade isn't allowed now",
+    "when": {
+     "type": "MANUAL_MOWING_REFUSED"
+    },
+    "de": "das Messer ist gerade nicht erlaubt"
+   },
+   {
+    "en": "the blade isn't allowed now",
+    "when": {
+     "type": "MANUAL_BLADE_OFF"
+    },
+    "de": "das Messer ist gerade nicht erlaubt"
+   },
+   {
     "en": "the driver doesn't let the blade turn ({key} is false)",
     "when": {
      "key": {
@@ -4082,6 +4567,174 @@
    {
     "en": "the driver doesn't let the blade turn",
     "de": "der Treiber lässt das Messer nicht drehen"
+   }
+  ],
+  "AUTH_FAILED": [
+   {
+    "en": "the password isn't right",
+    "de": "das Passwort stimmt nicht"
+   }
+  ],
+  "AUTH_NOT_SET": [
+   {
+    "en": "no password yet",
+    "de": "noch kein Passwort"
+   }
+  ],
+  "AUTH_NOT_ARMED": [
+   {
+    "en": "the login is off",
+    "de": "der Login ist aus"
+   }
+  ],
+  "AUTH_ARMED": [
+   {
+    "en": "the login is already on",
+    "de": "der Login ist schon an"
+   }
+  ],
+  "AUTH_NO_WINDOW": [
+   {
+    "en": "the confirmation at the mower no longer applies",
+    "de": "die Bestätigung am Mäher gilt nicht mehr"
+   }
+  ],
+  "AUTH_NOT_YOURS": [
+   {
+    "en": "another device asked at the mower, only that one can set the password",
+    "de": "ein anderes Gerät hat am Mäher angefragt, nur das kann das Passwort festlegen"
+   }
+  ],
+  "AUTH_REQUEST_CONFLICT": [
+   {
+    "en": "two devices asked at the same time, ask again",
+    "de": "zwei Geräte haben gleichzeitig angefragt, frag noch einmal an"
+   }
+  ],
+  "AUTH_EXPIRED": [
+   {
+    "en": "that took too long",
+    "de": "das hat zu lange gedauert"
+   }
+  ],
+  "AUTH_THROTTLED": [
+   {
+    "en": "too many tries",
+    "de": "zu viele Versuche"
+   }
+  ],
+  "AUTH_FULL": [
+   {
+    "en": "no room for another device, sign one out first",
+    "de": "kein Platz für ein weiteres Gerät, melde zuerst eins ab"
+   }
+  ],
+  "AUTH_NOT_AT_REST": [
+   {
+    "en": "the mower is on the move, it has to stand still for this",
+    "de": "der Mäher ist unterwegs, dafür muss er stehen"
+   }
+  ],
+  "AUTH_QUIET_HOURS": [
+   {
+    "en": "it's quiet time, the mower doesn't beep",
+    "de": "gerade ist Ruhezeit, der Mäher piept nicht"
+   }
+  ],
+  "AUTH_REPLAY": [
+   {
+    "en": "the request was out of date",
+    "de": "die Anfrage war veraltet"
+   }
+  ],
+  "AUTH_CONFIRM_NEEDED": [
+   {
+    "en": "the password is needed again for this",
+    "de": "dafür wird das Passwort noch einmal gebraucht"
+   }
+  ],
+  "ARMING_FAILED": [
+   {
+    "en": "the login couldn't be turned on, it is off again",
+    "de": "der Login ließ sich nicht einschalten, er ist wieder aus"
+   }
+  ],
+  "DISARMING_FAILED": [
+   {
+    "en": "the login couldn't be turned off, it stays on",
+    "de": "der Login ließ sich nicht ausschalten, er bleibt an"
+   }
+  ],
+  "LOGIN_NEEDS_NEWER": [
+   {
+    "en": "the mower's software is too old for the login",
+    "de": "die Mäher-Software ist zu alt für den Login"
+   }
+  ],
+  "NOT_MANUAL": [
+   {
+    "en": "the mower isn't mowing by hand",
+    "de": "der Mäher ist nicht im Handmähen"
+   }
+  ],
+  "BLADE_HELD": [
+   {
+    "en": "the blade is on already, switch it off first, then on again here",
+    "de": "das Messer läuft schon, erst ausschalten, dann hier wieder einschalten"
+   }
+  ],
+  "BLADE_TOKEN_EXPIRED": [
+   {
+    "en": "the blade went off meanwhile, switch it on again",
+    "de": "das Messer ist inzwischen ausgegangen, neu einschalten"
+   }
+  ],
+  "REQUESTED": [
+   {
+    "en": "switched off",
+    "de": "ausgeschaltet"
+   }
+  ],
+  "ALIVE_TIMEOUT": [
+   {
+    "en": "no word from the phone that switched it on",
+    "de": "kein Lebenszeichen vom Handy, das es eingeschaltet hat"
+   }
+  ],
+  "IDLE_TIMEOUT": [
+   {
+    "en": "not driven for a while",
+    "de": "eine Weile nicht gefahren"
+   }
+  ],
+  "STATE": [
+   {
+    "en": "the mower left mowing by hand",
+    "de": "der Mäher hat das Handmähen verlassen"
+   }
+  ],
+  "TELEMETRY": [
+   {
+    "en": "no data from the blade motor",
+    "de": "keine Daten vom Messermotor"
+   }
+  ],
+  "PAUSE": [
+   {
+    "en": "paused",
+    "de": "pausiert"
+   }
+  ],
+  "ABORT": [
+   {
+    "en": "stopped",
+    "de": "angehalten"
+   }
+  ],
+  "REFUSED": [
+   {
+    "en": "the mower turned the blade down (blade motor)",
+    "de": "der Mäher hat das Messer abgelehnt (Messermotor)"
    }
   ],
   "SAFETY_AIR": [
@@ -4295,7 +4948,8 @@
   "20": "DRIVER_STALL",
   "21": "UNEXPECTED_RESTART",
   "22": "INPUTS_LEARNING",
-  "23": "BOARD_NOT_HEARD"
+  "23": "BOARD_NOT_HEARD",
+  "24": "REMOTE_STOP"
  },
  "emergency_text": {
   "STOP": {
@@ -4389,6 +5043,10 @@
   "BOARD_NOT_HEARD": {
    "en": "board not answering",
    "de": "Platine meldet sich nicht"
+  },
+  "REMOTE_STOP": {
+   "en": "stopped over the network",
+   "de": "über das Netz gestoppt"
   },
   "UNKNOWN": {
    "en": "unknown reason",

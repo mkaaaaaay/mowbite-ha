@@ -212,6 +212,7 @@ def test_the_bundled_file() -> None:
     # the emergency stop's bits, what to leave out from the file
     assert r.emergency_text(5, "de") == "Stopptaste"
     assert r.emergency_text(1 + 8 + 16, "en") == "lifted (several sensors)"
+    assert r.emergency_text(1 + (1 << 24), "de") == "über das Netz gestoppt"
     assert r.describe({"type": "EMERGENCY", "emergency": True, "reason": 1 << 30}, "de")[0] == (
         "Notaus (Code 1073741824)"
     )
