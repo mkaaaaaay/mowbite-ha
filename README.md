@@ -99,7 +99,8 @@ You need Home Assistant 2026.9 or newer and the MQTT broker on your mower reacha
    - **Topic prefix**: empty on the mower's own broker. Only if your mower publishes behind a prefix, for example
      `openmower/` when it's bridged to another broker.
    - **Username and password**: only if your broker has a login. On MowBite OS with its login switched on, the
-     access you create for Home Assistant in the MowBite app.
+     access you create for Home Assistant in the MowBite app. The app's list of accesses shows when Home Assistant
+     last connected with it.
 3. **Add the card.** Edit a dashboard, add a card and search for MowBite. See [The card](#the-card).
 4. **Get told.** Make an automation from the blueprint that comes with the integration. See
    [Notifications](#notifications).

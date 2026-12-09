@@ -34,6 +34,8 @@ TOPIC_RPC_RESPONSE = "rpc/response"
 TOPIC_LOGIN = "mowbite/auth/status"
 # the login's states in which the broker lets only those in who logged in: on without a password yet, on with one
 LOGIN_ON = ("unset", "set")
+# calls under a login of its own, on the topic of its username
+TOPIC_SESSION = "mowbite/auth/session/"
 
 ACTION_START = "mower_logic:idle/start_mowing"
 ACTION_PAUSE = "mower_logic:mowing/pause"
@@ -353,6 +355,9 @@ class Mower:
         self.login: str | None = None
         # the broker turned the username and password down the last time it was connected to
         self._login_refused = False
+        # whether this connection made its call on the session topic yet (_show_up)
+        self._shown_up = False
+        self._showing: asyncio.Task[None] | None = None
 
     @property
     def connected(self) -> bool:
@@ -497,6 +502,31 @@ class Mower:
             # no event loop (handled outside of one, in a test): nothing to ask
             self._seeding = None
 
+    def _show_up(self) -> None:
+        """Once a connection with a login of its own: one call on its session topic, MowBite OS counts Home Assistant
+        as seen by such a call (last_seen in the app), not by the connection. The answer lists every access by name,
+        it goes to a client id made up for it that nobody reads."""
+        client = self._client
+        if self._shown_up or client is None or not self._username or self.login not in LOGIN_ON:
+            return
+        self._shown_up = True
+        topic = f"{self._prefix}{TOPIC_SESSION}{self._username}"
+        payload = json.dumps(
+            {"jsonrpc": "2.0", "method": "auth.devices", "params": {}, "id": uuid.uuid4().hex, "client": uuid.uuid4().hex}
+        )
+
+        async def publish() -> None:
+            try:
+                await client.publish(topic, payload)
+            except aiomqtt.MqttError as err:
+                _LOGGER.debug("Can't make the session call at %s: %s", self.host, err)
+
+        try:
+            self._showing = asyncio.get_running_loop().create_task(publish())
+        except RuntimeError:
+            # no event loop (handled outside of one, in a test): nothing to send
+            self._showing = None
+
     def check(self) -> None:
         """Tells everyone when the mower went quiet, robot_state stopping doesn't do that on its own. A sensor that
         stopped coming is dropped: its last value says nothing about now, a charge voltage from an hour ago would
@@ -532,6 +562,7 @@ class Mower:
                     self._connected = True
                     self._connected_time = time.time()
                     self._login_refused = False
+                    self._shown_up = False
                     self._notify_all()
                     delay = RECONNECT_MIN
                     _LOGGER.debug("Connected to %s", self.host)
@@ -679,6 +710,7 @@ class Mower:
             if login != self.login:
                 self.login = login
                 self._notify(KEY_LOGIN)
+            self._show_up()
         elif topic.startswith("sensors/") and topic.endswith("/data"):
             sensor_id = topic[len("sensors/") : -len("/data")]
             if (value := _value(payload)) is None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from types import SimpleNamespace
@@ -374,6 +375,31 @@ def test_login() -> None:
     assert mine.login == "set" and not mine.login_needed
 
 
+async def test_session_call_once_a_connection() -> None:
+    mower = Mower("host", 1883, "ha-abc1234567", "secret", "lab")
+    mower._client = SimpleNamespace(publish=AsyncMock())
+    # with the login off nothing is sent
+    send(mower, "lab/mowbite/auth/status", {"schema": 1, "state": "open"})
+    await asyncio.sleep(0)
+    mower._client.publish.assert_not_awaited()
+    send(mower, "lab/mowbite/auth/status", {"schema": 1, "state": "set"})
+    send(mower, "lab/mowbite/auth/status", {"schema": 1, "state": "set"})
+    await asyncio.sleep(0)
+    mower._client.publish.assert_awaited_once()
+    topic, payload = mower._client.publish.await_args.args
+    call = json.loads(payload)
+    assert topic == "lab/mowbite/auth/session/ha-abc1234567"
+    assert (call["jsonrpc"], call["method"], call["params"]) == ("2.0", "auth.devices", {})
+    # the answer goes to a client id of its own, as MowBite OS takes one
+    assert re.fullmatch(r"[A-Za-z0-9._-]{1,64}", call["client"]) and call["client"] != call["id"]
+    # without a login of its own there's no session to call
+    anonymous = _mower()
+    anonymous._client = SimpleNamespace(publish=AsyncMock())
+    send(anonymous, "mowbite/auth/status", {"schema": 1, "state": "set"})
+    await asyncio.sleep(0)
+    anonymous._client.publish.assert_not_awaited()
+
+
 async def test_login_turned_down() -> None:
     mower = Mower("host", 1883, "ha-abc", "old", "")
     needed = []
@@ -383,11 +409,14 @@ async def test_login_turned_down() -> None:
 
     async def messages() -> AsyncIterator[SimpleNamespace]:
         yield SimpleNamespace(topic="robot_state/json", payload=json.dumps(ROBOT_STATE).encode(), retain=False)
+        yield SimpleNamespace(topic="mowbite/auth/status", payload=b'{"schema": 1, "state": "set"}', retain=True)
         await asyncio.Event().wait()
+
+    let_in_client = SimpleNamespace(subscribe=AsyncMock(), publish=AsyncMock(), messages=messages())
 
     async def let_in() -> SimpleNamespace:
         await back.wait()
-        return SimpleNamespace(subscribe=AsyncMock(), messages=messages())
+        return let_in_client
 
     def client(*args: object) -> MagicMock:
         connection = MagicMock()
@@ -407,6 +436,8 @@ async def test_login_turned_down() -> None:
         for _ in range(40):
             await asyncio.sleep(0)
         assert mower.connected and not mower.login_needed and needed[-1] is False
+        # let in, it makes its session call
+        assert let_in_client.publish.await_args.args[0] == "mowbite/auth/session/ha-abc"
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
