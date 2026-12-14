@@ -17,6 +17,11 @@ const DRIVING = new Set(['MOWING', 'PAUSED', 'DOCKING', 'UNDOCKING', 'AREA_RECOR
 // skipping an area or a path drops what's left of it, so it goes out only after a few seconds and a second tap takes
 // it back
 const SKIP_DELAY = 4;
+// a button that changed what it does takes taps again only after this long (ms): a second tap meant for the pause
+// doesn't continue, and the tap that asked to reset the emergency stop isn't its answer too
+const BUTTON_SETTLE = 1500;
+// the question to reset the emergency stop closes by itself after this long (ms)
+const CONFIRM_OPEN = 15000;
 
 // every temperature of the mower in a fixed order, the blade side first, then the wheels, unknown ones after them
 const TEMP_ORDER = [
@@ -2378,7 +2383,7 @@ class Dashboard {
   async loadJobs() {
     this.jobsAsking = true;
     try {
-      const list = (await this.card._rpc('position.history.list', [])) ?? [];
+      const list = (await this.card._rpc('position.history.list', {})) ?? [];
       const jobs = [];
       for (const job of list.filter((j, i) => list.findIndex((k) => k.job_id === j.job_id) === i).slice(0, 5)) {
         const history = await this.card._rpc('position.history', {job_id: job.job_id}, 20000).catch(() => null);
@@ -2586,6 +2591,24 @@ class MowbiteCard extends HTMLElement {
     this._skipTimer = null;
     this._confirmReset = false;
     this._confirmStop = false;
+    this._confirmStopAt = 0;
+    this._confirmStopTimer = null;
+    // whether the pause button continues, and since when (Date.now())
+    this._pauseContinues = undefined;
+    this._pauseChangedAt = 0;
+    // the subscription whose messages are shown, the connection to Home Assistant and whether it's gone
+    this._sub = null;
+    this._link = null;
+    this._linkLost = false;
+    this._onReady = () => {
+      this._unsubscribe();
+      clearTimeout(this._retry);
+      this._subscribe();
+    };
+    this._onLinkLost = () => {
+      this._linkLost = true;
+      this._update();
+    };
     // the app's dashboard logic and what it asked, the leftovers card's state, the last runs unfolded
     this._app = null;
     this._dash = null;
@@ -2643,7 +2666,8 @@ class MowbiteCard extends HTMLElement {
       // nothing of the mower shown before goes on, a waiting skip or a question asked included
       this._stopSkip();
       this._confirmReset = false;
-      this._confirmStop = false;
+      this._askStop(false);
+      this._pauseContinues = undefined;
       this._leftovers = {};
       this._pose = null;
       this._data = null;
@@ -2667,6 +2691,7 @@ class MowbiteCard extends HTMLElement {
     const before = this._hass;
     const first = !before;
     this._hass = hass;
+    if (this.isConnected) this._watchLink(hass.connection);
     // an entity shown in the status changed: drawn again
     const moved = !first && this._built && this._statusItems().some((item) => before.states[item.entity] !== hass.states[item.entity]);
     if (moved) this._update();
@@ -2711,6 +2736,7 @@ class MowbiteCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this._watchLink(this._hass?.connection);
     if (!this._built && this._config) this._render();
     this._subscribe();
     this._startDashboard();
@@ -2719,6 +2745,8 @@ class MowbiteCard extends HTMLElement {
 
   disconnectedCallback() {
     document.removeEventListener('visibilitychange', this._onVisibility);
+    this._watchLink(null);
+    this._askStop(false);
     this._showCamera(false);
     this._map?.destroy();
     this._map = null;
@@ -2788,14 +2816,28 @@ class MowbiteCard extends HTMLElement {
 
   // ---- talking to the integration
 
+  // Home Assistant's connection: while it's gone what's shown is old, once it's back the card subscribes anew. the
+  // subscription it renews by itself fails while the integration is still starting, and nothing would come then
+  _watchLink(link) {
+    if (link === this._link) return;
+    this._link?.removeEventListener?.('ready', this._onReady);
+    this._link?.removeEventListener?.('disconnected', this._onLinkLost);
+    this._link = link ?? null;
+    link?.addEventListener?.('ready', this._onReady);
+    link?.addEventListener?.('disconnected', this._onLinkLost);
+  }
+
   async _subscribe() {
     if (this._unsub || this._subscribing || !this._hass || !this._config || !this.isConnected) return;
     this._subscribing = true;
     const entity = this._config.entity;
+    // only the card's own subscription is shown, not one of a mower picked before or one given up
+    const sub = {};
+    this._sub = sub;
     let unsub;
     let error;
     try {
-      unsub = await this._hass.connection.subscribeMessage((data) => this._onData(data), {
+      unsub = await this._hass.connection.subscribeMessage((data) => this._sub === sub && this._onData(data), {
         type: 'mowbite/subscribe',
         entity_id: entity,
       });
@@ -2823,6 +2865,7 @@ class MowbiteCard extends HTMLElement {
   _unsubscribe() {
     const unsub = this._unsub;
     this._unsub = null;
+    this._sub = null;
     if (unsub) unsub().catch(() => {});
   }
 
@@ -2834,6 +2877,7 @@ class MowbiteCard extends HTMLElement {
       this._retry = setTimeout(() => this._subscribe(), 2000);
       return;
     }
+    this._linkLost = false;
     this._trackSpeed(data);
     this._data = data;
     if ('map' in data) {
@@ -3114,7 +3158,8 @@ class MowbiteCard extends HTMLElement {
       case 'start':
         return this._action('start');
       case 'pause':
-        // paused: the pause button turns into continue
+        // paused: the pause button turns into continue, a tap right after that is still meant for the pause
+        if (Date.now() - this._pauseChangedAt < BUTTON_SETTLE) return;
         return this._action(state?.current_state === 'PAUSED' && this._has('continue') ? 'continue' : 'pause');
       case 'home':
         return this._action('home');
@@ -3133,15 +3178,20 @@ class MowbiteCard extends HTMLElement {
         this._update();
         return this._action('reset_job');
       case 'ask_reset_emergency':
-        this._confirmStop = true;
+        this._askStop(true);
         return this._update();
       case 'cancel_reset_emergency':
-        this._confirmStop = false;
+        this._askStop(false);
         return this._update();
-      case 'reset_emergency':
-        this._confirmStop = false;
+      case 'reset_emergency': {
+        // only as an answer of its own to a question still open
+        const asked = Date.now() - this._confirmStopAt;
+        if (!this._confirmStop || asked < BUTTON_SETTLE) return;
+        this._askStop(false);
         this._update();
+        if (asked > CONFIRM_OPEN) return;
         return this._action('reset_emergency');
+      }
       case 'check_leftovers':
         return this._checkLeftovers();
       case 'mow_leftovers':
@@ -3155,6 +3205,19 @@ class MowbiteCard extends HTMLElement {
         this._moreRuns = !this._moreRuns;
         return this._update();
     }
+  }
+
+  // the question to reset the emergency stop, open for a while only
+  _askStop(open) {
+    clearTimeout(this._confirmStopTimer);
+    this._confirmStop = open;
+    this._confirmStopAt = open ? Date.now() : 0;
+    this._confirmStopTimer = open
+      ? setTimeout(() => {
+          this._askStop(false);
+          this._update();
+        }, CONFIRM_OPEN)
+      : null;
   }
 
   // a tapped skip (area or path) goes out after a few seconds, a second tap takes it back
@@ -3400,7 +3463,7 @@ class MowbiteCard extends HTMLElement {
     status.hidden = this._config.status === false;
 
     const sensors = data.sensors ?? {};
-    const live = !!data.available;
+    const live = !!data.available && !this._linkLost;
     const current = state.current_state ?? '';
     const driving = DRIVING.has(current);
     const charger = !!state.is_charging || Number(sensors.om_v_charge) > DOCK_VOLTS;
@@ -3472,7 +3535,7 @@ class MowbiteCard extends HTMLElement {
     } else {
       sub.className = 'sub offline';
       const time = data.state_time ? this._clock(data.state_time, true) : '–';
-      sub.textContent = this._t(data.connected ? 'No data from the mower since {time}' : 'Connection lost, last data at {time}', {time});
+      sub.textContent = this._t(data.connected && !this._linkLost ? 'No data from the mower since {time}' : 'Connection lost, last data at {time}', {time});
     }
 
     const acc = state.pose?.pos_accuracy;
@@ -3515,7 +3578,7 @@ class MowbiteCard extends HTMLElement {
     // resetting the emergency stop from here is a choice (the integration's button for it switched on) and asked
     // twice: one tap on a wall tablet doesn't release a mower someone stands at
     const canReset = emergency && !!data.reset_emergency;
-    if (!canReset) this._confirmStop = false;
+    if (!canReset && this._confirmStop) this._askStop(false);
     const reset = button('ask_reset_emergency');
     reset.hidden = !canReset || this._confirmStop;
     this._button(reset, {icon: 'warning', label: this._t('Reset emergency'), disabled: !live});
@@ -3526,6 +3589,11 @@ class MowbiteCard extends HTMLElement {
     button('cancel_reset_emergency').textContent = this._t('Cancel');
     this._button(button('start'), {icon: 'play', label: this._t('Start'), disabled: off('start')});
     const paused = current === 'PAUSED' && this._has('continue');
+    if (paused !== this._pauseContinues) {
+      // the first state of a mower changes nothing a tap could have been meant for
+      if (this._pauseContinues !== undefined) this._pauseChangedAt = Date.now();
+      this._pauseContinues = paused;
+    }
     this._button(
       button('pause'),
       paused
@@ -3559,7 +3627,7 @@ class MowbiteCard extends HTMLElement {
     const known = !!this._dash?.methods?.has('planner.leftovers');
     el.hidden = !shown || !known || this._config.leftovers === false;
     if (el.hidden) return;
-    const live = !!this._data?.available;
+    const live = !!this._data?.available && !this._linkLost;
     const state = this._leftovers ?? {};
     const found = state.found;
     const map = this._mapData;

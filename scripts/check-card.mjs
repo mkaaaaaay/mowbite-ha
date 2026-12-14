@@ -111,9 +111,10 @@ check('mower icon', map.mower.querySelector('.mower') && !html(), map.mower.inne
 // the mower switch: the card's mowers by their names, the status entities of its own mower become the picked one's
 const entry = (entity_id, device_id, translation_key) => [entity_id, {entity_id, device_id, platform: 'mowbite', translation_key}];
 const ids = ['lawn_mower.a', 'lawn_mower.b', 'sensor.a_volts', 'sensor.b_volts', 'sensor.a_only', 'sensor.else'];
+// what the cards send to the integration, nothing answers here
+const sent = [];
 const hass = {
-  // nothing answers here
-  callWS: () => new Promise(() => {}),
+  callWS: (msg) => (sent.push(msg), new Promise(() => {})),
   states: Object.fromEntries(ids.map((id) => [id, {entity_id: id, state: '1', attributes: {friendly_name: id === 'lawn_mower.b' ? evil : id}}])),
   entities: Object.fromEntries([
     entry('lawn_mower.a', 'A'),
@@ -142,12 +143,95 @@ pick.dispatchEvent(new Event('change'));
 pick = card.shadowRoot.querySelector('.mowerSwitch');
 check('mower switch: picked', pick.value === 'lawn_mower.b' && shown(card) === 'lawn_mower.b sensor.b_volts,sensor.else', shown(card));
 check('mower switch: a waiting skip stays with the mower before', waiting === 'skip_area' && card._skip === null && card._skipTimer === null, waiting + ' ' + JSON.stringify(card._skip));
+check('mower switch: nothing goes out', !sent.some((m) => m.type === 'mowbite/action'), JSON.stringify(sent));
 const again = document.createElement('mowbite-card');
 again.hass = hass;
 again.setConfig(cardConfig);
 check('mower switch: kept in this browser', again._config.entity === 'lawn_mower.b', again._config.entity);
 again.setConfig({entity: 'lawn_mower.a'});
 check('mower switch: only among the card\\'s mowers', again._config.entity === 'lawn_mower.a' && again.shadowRoot.querySelector('.mowerSwitch').hidden, again._config.entity);
+localStorage.removeItem(PICKED_KEY + 'lawn_mower.a');
+
+// a card in the page: its subscriptions while Home Assistant's connection goes and comes back
+const link = {
+  subs: [],
+  listeners: {},
+  subscribeMessage(callback, msg) {
+    const sub = {callback, msg, open: true};
+    this.subs.push(sub);
+    return Promise.resolve(() => {
+      sub.open = false;
+      return Promise.resolve();
+    });
+  },
+  addEventListener(type, fn) {
+    (this.listeners[type] ??= new Set()).add(fn);
+  },
+  removeEventListener(type, fn) {
+    this.listeners[type]?.delete(fn);
+  },
+  fire(type) {
+    for (const fn of this.listeners[type] ?? []) fn(this);
+  },
+};
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const offered = Object.fromEntries(Object.values(ACTION_IDS).map((id) => [id, true]));
+const told = (current, more = {}) => ({available: true, connected: true, reset_emergency: true, actions: offered, state: {current_state: current, emergency: 0, ...more}});
+const actions = () => sent.filter((m) => m.type === 'mowbite/action').map((m) => m.action).join();
+const live = document.createElement('mowbite-card');
+live.hass = {...hass, connection: link};
+live.setConfig({entity: 'lawn_mower.a', mowers: ['lawn_mower.b']});
+document.body.appendChild(live);
+await tick();
+const first = link.subs[0];
+first?.callback(told('MOWING'));
+const pauseOff = () => live.shadowRoot.querySelector('[data-button="pause"]').disabled;
+check('connection: subscribed', first?.msg.entity_id === 'lawn_mower.a' && !pauseOff(), JSON.stringify(first?.msg));
+link.fire('disconnected');
+check('connection gone: what it shows is old', pauseOff(), live.shadowRoot.querySelector('.sub').textContent);
+link.fire('ready');
+await tick();
+const second = link.subs[1];
+check('connection back: subscribed anew', !first.open && second?.open && second.msg.entity_id === 'lawn_mower.a', link.subs.length);
+first.callback(told('IDLE'));
+check('connection back: the old subscription isn\\'t shown', live._data.state.current_state === 'MOWING', live._data.state.current_state);
+second.callback(told('MOWING'));
+check('connection back: live again', !pauseOff());
+
+// pause turns into continue: a second tap right after that is still meant for the pause
+sent.length = 0;
+live._press('pause');
+second.callback(told('PAUSED'));
+live._press('pause');
+live._pauseChangedAt -= BUTTON_SETTLE;
+live._press('pause');
+check('pause: a tap right after the change doesn\\'t continue', actions() === 'pause,continue', actions());
+
+// resetting the emergency stop: asked twice, the question open for a while only
+second.callback(told('IDLE', {emergency: 1}));
+sent.length = 0;
+live._press('ask_reset_emergency');
+live._press('reset_emergency');
+check('emergency reset: the tap that asked isn\\'t the answer', live._confirmStop && actions() === '', actions());
+live._confirmStopAt -= CONFIRM_OPEN + 1;
+live._press('reset_emergency');
+check('emergency reset: a question open too long', !live._confirmStop && actions() === '', actions());
+live._press('ask_reset_emergency');
+live._confirmStopAt -= BUTTON_SETTLE;
+live._press('reset_emergency');
+check('emergency reset: asked and answered', actions() === 'reset_emergency', actions());
+
+// another mower picked: the one before isn't shown anymore, also not what it still sends
+const before = link.subs.at(-1);
+const pickLive = live.shadowRoot.querySelector('.mowerSwitch');
+pickLive.value = 'lawn_mower.b';
+pickLive.dispatchEvent(new Event('change'));
+await tick();
+before.callback(told('MOWING'));
+const forB = link.subs.at(-1);
+check('mower switch: the mower before isn\\'t shown', !before.open && forB.msg.entity_id === 'lawn_mower.b' && live._data === null, JSON.stringify(live._data));
+live.remove();
+check('connection: let go with the card', !link.listeners.ready?.size && !link.listeners.disconnected?.size && live._confirmStopTimer === null);
 localStorage.removeItem(PICKED_KEY + 'lawn_mower.a');
 
 // handlers run when the browser gets to them
