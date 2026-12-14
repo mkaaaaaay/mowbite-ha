@@ -1,9 +1,10 @@
-"""Yes/no from robot_state: emergency, charging, rain."""
+"""Yes/no from robot_state: emergency, charging, rain. MowBite OS's theft alarm."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -13,14 +14,20 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import MowbiteConfigEntry
 from .app import AppStatus, part_hours_left
+from .asked import Asked
 from .entity import MowbiteEntity, async_add_when_there
-from .features import APP
+from .features import APP, RPC
 from .mower import finite_number
 
 PARALLEL_UPDATES = 0
+
+ALARM_GET = "alarm.get"
+KEY_ALARM = "alarm"
+ALARMS = ("moved", "taken")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -112,6 +119,7 @@ async def async_setup_entry(
         async_add_entities,
         [
             (APP + "schedule", lambda: MowbiteScheduleSensor(entry)),
+            (RPC + ALARM_GET, lambda: MowbiteAlarmSensor(hass, entry)),
             *(
                 (description.feature, lambda description=description: MowbiteAppBinarySensor(entry, description))
                 for description in APP_BINARY_SENSORS
@@ -187,3 +195,48 @@ class MowbiteAppBinarySensor(MowbiteEntity, BinarySensorEntity):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self.async_on_remove(self._status.add_listener(self.async_write_ha_state))
+
+
+class MowbiteAlarmSensor(MowbiteEntity, BinarySensorEntity):
+    """MowBite OS's theft alarm: on while the mower was moved or carried off as it stood idle, until it's cleared in
+    the app. Asked each time the mower comes, so an alarm from while Home Assistant wasn't there isn't missed. The
+    last answer stays while the mower is gone, a carried off one may not come back. Its position stays in the app"""
+
+    _attr_translation_key = "alarm"
+    _attr_device_class = BinarySensorDeviceClass.TAMPER
+    _listen = (KEY_ALARM,)
+
+    def __init__(self, hass: HomeAssistant, entry: MowbiteConfigEntry) -> None:
+        super().__init__(entry, KEY_ALARM)
+        self._alarm = Asked(hass, entry, ALARM_GET, KEY_ALARM, ("ALARM",), {})
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._alarm.start()
+
+    @property
+    def _answer(self) -> dict[str, Any] | None:
+        answer = self._alarm.answer
+        return answer if isinstance(answer, dict) and isinstance(answer.get("state"), str) else None
+
+    @property
+    def available(self) -> bool:
+        return self._answer is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        return None if self._answer is None else self._answer["state"] in ALARMS
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        answer = self._answer
+        if answer is None or answer["state"] not in ALARMS:
+            return None
+        since = finite_number(answer.get("since"))
+        return {
+            "alarm": answer["state"],
+            "reason": answer.get("reason"),
+            "since": dt_util.utc_from_timestamp(since).isoformat() if since is not None else None,
+            "distance": finite_number(answer.get("distance")),
+            "limit": finite_number(answer.get("limit")),
+        }

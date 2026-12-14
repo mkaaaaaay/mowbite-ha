@@ -79,9 +79,11 @@ class MowbiteEvent(MowbiteEntity, EventEntity):
         # whether notifications are paused, and the buttons a notification can offer to pause them (the app
         # fires mobile_app_notification_action with that action when one is pressed). a pause for a while is for a
         # job's news, a problem still gets through: the buttons are on every message, one tap on "docked" would hide
-        # an emergency stop until the morning. switched off, nothing goes out
-        problem = attributes["severity"] == SEVERITY_ERROR
-        attributes["snoozed"] = self.snooze.off or (self.snooze.until is not None and not problem)
+        # an emergency stop until the morning. a theft alarm isn't a job's news either. switched off, nothing goes out
+        # urgent: through a snooze, and pushed as time-sensitive by the blueprint
+        urgent = attributes["severity"] == SEVERITY_ERROR or event_type == "alarm"
+        attributes["urgent"] = urgent
+        attributes["snoozed"] = self.snooze.off or (self.snooze.until is not None and not urgent)
         attributes["notification_actions"] = [
             {"action": ACTION_SNOOZE_HOUR + self._entry_id, "title": texts("snooze_hour")},
             {"action": ACTION_SNOOZE_MORNING + self._entry_id, "title": texts("snooze_morning")},

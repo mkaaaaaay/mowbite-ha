@@ -69,6 +69,18 @@
       },
       "gps_fix": {
         "name": "GPS fix"
+      },
+      "alarm": {
+        "name": "Theft alarm",
+        "state_attributes": {
+          "alarm": {
+            "name": "Alarm",
+            "state": {
+              "moved": "Moved",
+              "taken": "Carried off"
+            }
+          }
+        }
       }
     },
     "button": {
@@ -115,9 +127,12 @@
         "state_attributes": {
           "event_type": {
             "state": {
+              "alarm": "Theft alarm",
+              "alarm_cleared": "Alarm cleared",
               "area_skipped": "Area skipped",
               "area_started": "Area started",
               "booted": "Mower started",
+              "cellular": "Mobile connection changed",
               "docked": "Docked",
               "docking_failed": "Docking failed",
               "docking_retry": "Docking retry",

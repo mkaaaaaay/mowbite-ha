@@ -69,6 +69,18 @@
       },
       "gps_fix": {
         "name": "GPS-Fix"
+      },
+      "alarm": {
+        "name": "Diebstahlalarm",
+        "state_attributes": {
+          "alarm": {
+            "name": "Alarm",
+            "state": {
+              "moved": "Bewegt",
+              "taken": "Weggetragen"
+            }
+          }
+        }
       }
     },
     "button": {
@@ -115,9 +127,12 @@
         "state_attributes": {
           "event_type": {
             "state": {
+              "alarm": "Diebstahlalarm",
+              "alarm_cleared": "Alarm aufgehoben",
               "area_skipped": "Fläche übersprungen",
               "area_started": "Fläche begonnen",
               "booted": "Mäher gestartet",
+              "cellular": "Mobilfunkverbindung geändert",
               "docked": "Angedockt",
               "docking_failed": "Andocken fehlgeschlagen",
               "docking_retry": "Andock-Versuch",

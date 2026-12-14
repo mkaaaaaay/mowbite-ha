@@ -210,9 +210,14 @@ def test_the_bundled_file() -> None:
     )
     assert r.describe(refused(reason="NEW_THING"), "en")[0] == "Mowing not started: new thing"
     # the emergency stop's bits, what to leave out from the file
-    assert r.emergency_text(5, "de") == "Stopptaste"
+    assert r.emergency_text(5, "de") == "STOP-Taste"
     assert r.emergency_text(1 + 8 + 16, "en") == "lifted (several sensors)"
     assert r.emergency_text(1 + (1 << 24), "de") == "über das Netz gestoppt"
+    # the theft alarm (os api 95): a limit given goes into the words
+    far = {"type": "ALARM", "state": "taken", "reason": "FAR_FROM_DOCK", "distance": 42.0, "limit": 30}
+    assert r.describe(far, "de") == ("Alarm: mehr als 30 m vom Dock weg, vielleicht weggetragen", "warning")
+    assert r.describe({**far, "limit": None}, "en")[0] == "Alarm: far from the dock, maybe carried off"
+    assert r.describe({"type": "ALARM", "state": "none", "reason": "CLEARED"}, "de") == ("Alarm aufgehoben", "info")
     assert r.describe({"type": "EMERGENCY", "emergency": True, "reason": 1 << 30}, "de")[0] == (
         "Notaus (Code 1073741824)"
     )

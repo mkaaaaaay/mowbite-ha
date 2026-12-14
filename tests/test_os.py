@@ -125,6 +125,41 @@ async def test_another_level_of_the_interface(hass: HomeAssistant, entry: MockCo
     assert ir.async_get(hass).async_get_issue(DOMAIN, f"api_mismatch_{entry.entry_id}") is None
 
 
+async def test_held_until_the_level_is_known(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    """A mower that offers system.info: nothing that sets it moving or releases it goes out before it answered, also
+    after connecting again. Stopping does."""
+    answers = os_answers()
+    del answers["system.info"]
+    rpc = FakeRpc(answers)
+    mower = await setup_mower(hass, entry, rpc)
+    send(mower, "actions/json", [{"action_id": action, "enabled": 1} for action in mower.actions])
+    await hass.async_block_till_done()
+    assert mower.refusal(START) == "action_unavailable"
+    assert mower.refusal("mower_logic/reset_emergency") == "action_unavailable"
+    assert mower.refusal("mower_logic:mowing/pause") is None
+    rpc.answers["system.info"] = SYSTEM
+    send(mower, "events/json", {"type": "METHODS_CHANGED", "added": [], "removed": [], "id": "m1"})
+    await hass.async_block_till_done()
+    assert mower.refusal(START) is None
+    # connected again: unknown until it said it again
+    del rpc.answers["system.info"]
+    mower._connected = False
+    mower.check()
+    await hass.async_block_till_done()
+    mower._connected = True
+    send(mower, "robot_state/json", ROBOT_STATE)
+    await hass.async_block_till_done()
+    assert mower.refusal(START) == "action_unavailable"
+
+
+async def test_a_level_that_isnt_a_number_doesnt_fit(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None
+) -> None:
+    rpc = FakeRpc(os_answers(**{"system.info": {**SYSTEM, "api_break": None}}))
+    mower = await setup_mower(hass, entry, rpc)
+    assert mower.refusal(START) == "api_mismatch"
+
+
 async def test_openmower_is_never_held(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
     """No system.info, or one that isn't MowBite OS's: nothing to fit."""
     mower = await setup_mower(hass, entry, FakeRpc(PLANNER_ANSWERS))
@@ -471,3 +506,79 @@ async def test_started_without_sight_fires(hass: HomeAssistant, mower: Mower) ->
     await hass.async_block_till_done()
     assert fired == ["started_without_sight"]
     assert hass.states.get("event.openmower_events").attributes["reason"] == "NO_SIGNAL"
+
+
+def alarm(**fields: object) -> dict[str, object]:
+    return {"id": "a1", "t": 1.0, "type": "ALARM", "x": 1.0, "y": 2.0, "since": 1795000000, "resume": "user", **fields}
+
+
+ALARM_NONE = {"state": "none", "since": None, "reason": None, "distance": None, "limit": None, "position": None}
+ALARM_TAKEN = {
+    "state": "taken",
+    "since": 1795000000,
+    "reason": "FAR_FROM_DOCK",
+    "distance": 42.0,
+    "limit": 30,
+    "position": {"lat": 52.26, "lon": 10.52, "accuracy": 3.0, "t": 1795000100},
+}
+THEFT = "binary_sensor.openmower_theft_alarm"
+
+
+def test_alarm_events() -> None:
+    texts = Texts("en")
+    moved = interpret(alarm(state="moved", reason="LIFTED", severity="warning"), "IDLE", texts)
+    assert moved[0] == "alarm"
+    assert moved[1]["message"] == "Alarm: lifted in the dock"
+    assert (moved[1]["severity"], moved[1]["alarm"], moved[1]["reason"]) == ("warning", "moved", "LIFTED")
+    taken = interpret(alarm(state="taken", reason="OUTSIDE_AREAS", severity="error", distance=3.5, limit=2), "IDLE", texts)
+    assert taken[0] == "alarm"
+    assert taken[1]["message"] == "Alarm: more than 2 m outside the areas it may drive in, maybe carried off"
+    assert (taken[1]["severity"], taken[1]["alarm"], taken[1]["distance"], taken[1]["limit"]) == ("error", "taken", 3.5, 2)
+    cleared = interpret(alarm(state="none", reason="CLEARED", severity="info", since=None, client="app"), "IDLE", texts)
+    assert (cleared[0], cleared[1]["message"], cleared[1]["severity"]) == ("alarm_cleared", "Alarm cleared", "info")
+    cellular = interpret({"id": "c1", "t": 1.0, "type": "CELLULAR", "severity": "info", "cellular": {"state": "online"}}, "IDLE", texts)
+    assert (cellular[0], cellular[1]["message"]) == ("cellular", "Mobile connection changed")
+    assert "cellular" not in cellular[1]
+
+
+async def test_no_theft_alarm_without_alarm_get(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    await setup_mower(hass, entry, FakeRpc(os_answers()))
+    assert hass.states.get(THEFT) is None
+
+
+async def test_theft_alarm(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    """Asked when the mower comes, again after each ALARM event; the last answer stays while the mower is gone, its
+    position never shows."""
+    rpc = FakeRpc(os_answers(**{"rpc.methods": [*OS_METHODS, "alarm.get", "alarm.clear"], "alarm.get": ALARM_NONE}))
+    mower = await setup_mower(hass, entry, rpc)
+    assert ("alarm.get", {}) in rpc.calls
+    assert hass.states.get(THEFT).state == "off"
+    assert hass.states.get(THEFT).attributes.get("alarm") is None
+
+    fired = _fired(hass)
+    rpc.answers["alarm.get"] = ALARM_TAKEN
+    send(mower, "events/json", alarm(state="taken", reason="FAR_FROM_DOCK", severity="error", distance=42.0, limit=30))
+    await hass.async_block_till_done()
+    assert fired == ["alarm"]
+    state = hass.states.get(THEFT)
+    assert state.state == "on"
+    assert state.attributes["alarm"] == "taken"
+    assert state.attributes["reason"] == "FAR_FROM_DOCK"
+    assert (state.attributes["distance"], state.attributes["limit"]) == (42.0, 30.0)
+    assert dt_util.parse_datetime(state.attributes["since"]) == dt_util.utc_from_timestamp(1795000000)
+    assert not {"position", "lat", "lon"} & set(state.attributes)
+    assert not any(method == "alarm.clear" for method, _ in rpc.calls)
+
+    # carried out of reach: the alarm stays on
+    mower._connected = False
+    mower.check()
+    await hass.async_block_till_done()
+    assert hass.states.get(MOWER).state == "unavailable"
+    assert hass.states.get(THEFT).state == "on"
+
+    # cleared in the app while Home Assistant wasn't connected: asked again when the mower comes back
+    rpc.answers["alarm.get"] = ALARM_NONE
+    mower._connected = True
+    send(mower, "robot_state/json", ROBOT_STATE)
+    await hass.async_block_till_done()
+    assert hass.states.get(THEFT).state == "off"

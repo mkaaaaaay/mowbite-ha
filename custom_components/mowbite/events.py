@@ -38,6 +38,10 @@ EVENT_TYPES = [
     # MowBite OS: its obstacle detection stopped seeing or sees again, and a job that started without it seeing
     "obstacle_sight",
     "started_without_sight",
+    # MowBite OS: the mower moved or carried off while it stood idle, the alarm cleared, its mobile connection changed
+    "alarm",
+    "alarm_cleared",
+    "cellular",
 ]
 
 # what an event of MowBite OS carries around its reason, the rest of its fields are the reason's numbers
@@ -92,6 +96,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "obstacle_sight": "Obstacle detection can't see",
         "obstacle_sight_back": "Obstacle detection sees again",
         "started_without_sight": "Mowing started while obstacle detection can't see",
+        "alarm": "Alarm",
+        "alarm_cleared": "Alarm cleared",
+        "cellular": "Mobile connection changed",
         "reason_path_failed": "couldn't follow the path",
         "reason_approach_failed": "approach failed",
         "reason_dock_failed": "no contact with the charger",
@@ -137,6 +144,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "obstacle_sight": "Hinderniserkennung sieht nichts",
         "obstacle_sight_back": "Hinderniserkennung sieht wieder",
         "started_without_sight": "Mähen gestartet, die Hinderniserkennung sieht nichts",
+        "alarm": "Alarm",
+        "alarm_cleared": "Alarm aufgehoben",
+        "cellular": "Mobilfunkverbindung geändert",
         "reason_path_failed": "konnte dem Weg nicht folgen",
         "reason_approach_failed": "Anfahrt fehlgeschlagen",
         "reason_dock_failed": "kein Kontakt zur Ladestation",
@@ -277,6 +287,13 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             if event.get("at_start") is True and event.get("ok") is not True:
                 return told("started_without_sight", SEVERITY_WARNING)
             return told("obstacle_sight", SEVERITY_INFO, "obstacle_sight_back" if event.get("ok") is True else None)
+        case "ALARM":
+            alarm = event.get("state")
+            if alarm == "none":
+                return told("alarm_cleared", SEVERITY_INFO)
+            return told("alarm", SEVERITY_WARNING, alarm=alarm)
+        case "CELLULAR":
+            return told("cellular", SEVERITY_INFO)
         case "DOCKING":
             why = home_reason(reason)
             value = _number(reason)

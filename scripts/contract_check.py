@@ -58,6 +58,7 @@ from custom_components.mowbite.app import (
     parse_stats,
     parse_system,
 )
+from custom_components.mowbite.binary_sensor import ALARM_GET, ALARMS
 from custom_components.mowbite.events import Texts, interpret
 from custom_components.mowbite.mower import (
     ACTION_CONTINUE,
@@ -402,6 +403,12 @@ async def check_rpc(mower: Mower, plan: bool = False, history: list[Any] | None 
                 isinstance(e, dict) and isinstance(e.get("t"), NUMBER) and "msg" in e for e in lines
             )
             add(LOGS, OK if good else DIFFERENT, f"{len(lines)} lines" if good else "not a list of {t, level, msg}")
+    if offered(ALARM_GET):
+        # only the state goes out here, never where the mower is
+        done, alarm = await ask(ALARM_GET, {})
+        if done:
+            good = isinstance(alarm, dict) and alarm.get("state") in ("none", *ALARMS)
+            add(ALARM_GET, OK if good else DIFFERENT, alarm["state"] if good else "no state none, moved or taken")
 
     # the planner
     mode = None

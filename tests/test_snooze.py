@@ -61,10 +61,17 @@ async def test_a_problem_gets_through_a_snooze(hass: HomeAssistant, mower: Mower
     send(mower, "events/json", {"id": "1", "type": "DOCKED"})
     await hass.async_block_till_done()
     assert hass.states.get(EVENT).attributes["snoozed"] is True
+    assert hass.states.get(EVENT).attributes["urgent"] is False
     _event(mower, "2")
     await hass.async_block_till_done()
     assert hass.states.get(EVENT).attributes["severity"] == "error"
     assert hass.states.get(EVENT).attributes["snoozed"] is False
+    # a theft alarm while the mower is only moved is a warning, it gets through too
+    send(mower, "events/json", {"id": "3", "type": "ALARM", "state": "moved", "reason": "LIFTED", "severity": "warning"})
+    await hass.async_block_till_done()
+    assert hass.states.get(EVENT).attributes["event_type"] == "alarm"
+    assert hass.states.get(EVENT).attributes["snoozed"] is False
+    assert hass.states.get(EVENT).attributes["urgent"] is True
 
 
 async def test_snooze_ends_by_itself(hass: HomeAssistant, freezer: FrozenDateTimeFactory, mower: Mower) -> None:

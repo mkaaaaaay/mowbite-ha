@@ -35,6 +35,7 @@ READING = {
     "planner.leftovers",
     "planner.drive",
     "planner.log",
+    "alarm.get",
 }
 
 
@@ -276,3 +277,15 @@ def test_events_on_openmower() -> None:
     assert results["3.1a EMERGENCY"].status == OK
     assert results["3.1a robot_state emergency_reason"].status == SKIPPED
     assert results["3.1a MOWING_REFUSED"].status == SKIPPED
+
+
+async def test_the_alarm_without_its_position() -> None:
+    mower = listening(robot_state__json=ROBOT_STATE)
+    taken = {"state": "taken", "since": 1, "reason": "FAR_FROM_DOCK", "distance": 42.0, "limit": 30}
+    rpc = FakeRpc({"rpc.methods": ["alarm.get"], "alarm.get": {**taken, "position": {"lat": 52.26, "lon": 10.52}}})
+    mower.async_rpc = rpc
+    results = by_name(await check_rpc(mower))
+    assert {method for method, _ in rpc.calls} <= READING
+    assert (status(results, "alarm.get"), results["alarm.get"][0].detail) == (OK, "taken")
+    rpc.answers["alarm.get"] = {"state": "stolen"}
+    assert status(by_name(await check_rpc(mower)), "alarm.get") == DIFFERENT

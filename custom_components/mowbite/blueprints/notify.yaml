@@ -24,6 +24,7 @@ blueprint:
       name: Notify about
       default:
         - emergency
+        - alarm
         - docking_failed
         - undocking_failed
         - navigation_error
@@ -37,6 +38,8 @@ blueprint:
           options:
             - label: Emergency stop
               value: emergency
+            - label: Theft alarm, moved or carried off (MowBite OS)
+              value: alarm
             - label: Docking failed
               value: docking_failed
             - label: Leaving the dock failed
@@ -75,6 +78,10 @@ blueprint:
               value: fully_charged
             - label: Emergency cleared
               value: emergency_cleared
+            - label: Theft alarm cleared (MowBite OS)
+              value: alarm_cleared
+            - label: Mobile connection changed (MowBite OS, mowers with a modem)
+              value: cellular
             - label: Job dropped
               value: job_reset
             - label: Mower started
@@ -92,7 +99,7 @@ blueprint:
       description: >-
         Adds "1 h" and "until tomorrow morning" to each notification. Pressing one pauses the mower's
         notifications, the integration's "Notifications" switch shows it and turns them back on. Problems
-        (an emergency stop, docking failed) still come during such a pause, not with the switch off.
+        (an emergency stop, docking failed, a theft alarm) still come during such a pause, not with the switch off.
       default: true
       selector:
         boolean:
@@ -104,6 +111,8 @@ variables:
   event_types: !input event_types
   skip_paused: !input skip_paused
   snooze_buttons: !input snooze_buttons
+  # a problem or a theft alarm, as the integration rates it
+  urgent: "{{ trigger.to_state.attributes.get('urgent', false) }}"
 
 triggers:
   # not_from: an event entity coming back after a restart or a lost connection isn't a new event
@@ -135,7 +144,7 @@ actions:
       actions: "{{ trigger.to_state.attributes.get('notification_actions', []) if snooze_buttons else [] }}"
       # problems get through focus modes and doze, the rest stays quiet
       push:
-        interruption-level: "{{ 'time-sensitive' if trigger.to_state.attributes.severity == 'error' else 'active' }}"
-      priority: "{{ 'high' if trigger.to_state.attributes.severity == 'error' else 'normal' }}"
+        interruption-level: "{{ 'time-sensitive' if urgent else 'active' }}"
+      priority: "{{ 'high' if urgent else 'normal' }}"
       # a problem is kept for a day for a phone that's offline, with 0 it would be dropped right away
-      ttl: "{{ 86400 if trigger.to_state.attributes.severity == 'error' else 3600 }}"
+      ttl: "{{ 86400 if urgent else 3600 }}"

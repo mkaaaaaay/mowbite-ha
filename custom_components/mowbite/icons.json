@@ -15,6 +15,12 @@
         "state": {
           "on": "mdi:crosshairs-gps"
         }
+      },
+      "alarm": {
+        "default": "mdi:shield-check-outline",
+        "state": {
+          "on": "mdi:shield-alert"
+        }
       }
     },
     "button": {

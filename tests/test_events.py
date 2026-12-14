@@ -153,6 +153,9 @@ def test_every_type_fired_is_declared() -> None:
         {"type": "POSITION_JUMP", "reason": "GAP"},
         {"type": "OBSTACLE_SIGHT", "ok": False, "reason": "TOO_DARK"},
         {"type": "OBSTACLE_SIGHT", "ok": False, "reason": "TOO_DARK", "at_start": True},
+        {"type": "ALARM", "state": "taken", "reason": "FAR_FROM_DOCK"},
+        {"type": "ALARM", "state": "none", "reason": "CLEARED"},
+        {"type": "CELLULAR", "severity": "info"},
     ]
     fired = {interpret(e, "MOWING", EN)[0] for e in events}
     assert fired == set(EVENT_TYPES)
