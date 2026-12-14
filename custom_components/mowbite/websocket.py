@@ -279,16 +279,20 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     if refused := data.mower.refusal(action_id):
         connection.send_error(msg["id"], refused, REFUSED[refused])
         return
-    if leftovers:
-        # the planner gets the leftovers ready, a start in the next minutes mows only them. after the check above:
-        # left ready without a start, the next start would mow only them
-        try:
-            await data.planning.async_arm_leftovers()
-        except (RpcError, TimeoutError, CannotConnect):
-            connection.send_error(msg["id"], "planner_failed", "The planner didn't take it")
-            return
     try:
-        await data.mower.async_action(action_id)
+        if leftovers:
+            # the planner gets the leftovers ready, a start in the next minutes mows only them. after the check above:
+            # left ready without a start, the next start would mow only them
+            try:
+                refused = await data.planning.async_mow_leftovers()
+            except (RpcError, TimeoutError):
+                connection.send_error(msg["id"], "planner_failed", "The planner didn't take it")
+                return
+            if refused:
+                connection.send_error(msg["id"], refused, REFUSED[refused])
+                return
+        else:
+            await data.mower.async_action(action_id)
     except CannotConnect:
         connection.send_error(msg["id"], "not_connected", "Not connected to the mower")
         return

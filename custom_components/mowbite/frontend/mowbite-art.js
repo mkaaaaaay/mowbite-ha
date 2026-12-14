@@ -108,7 +108,7 @@ const transportRpc = {
   RpcError,
   isMissingMethod: (e) => e instanceof RpcError && e.code === -32601,
   rpcMethods: () =>
-    (knownMethods ??= transport.rpc('rpc.methods', []).then(
+    (knownMethods ??= transport.rpc('rpc.methods', {}).then(
       (list) => (Array.isArray(list) ? new Set(list) : null),
       () => {
         knownMethods = null;

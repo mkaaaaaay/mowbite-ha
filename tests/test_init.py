@@ -146,11 +146,15 @@ async def test_start_pause_dock(hass: HomeAssistant, mower: Mower) -> None:
 
 
 async def test_action_the_mower_doesnt_take(hass: HomeAssistant, mower: Mower) -> None:
+    """A start it doesn't offer isn't sent. Stopping is, whatever the list says: it drops one it doesn't take."""
     with patch.object(mower, "async_action", AsyncMock()) as action:
+        _enable(mower)
         with pytest.raises(HomeAssistantError) as err:
-            await _call(hass, "pause")
+            await _call(hass, "start_mowing")
         assert err.value.translation_key == "action_unavailable"
         action.assert_not_awaited()
+        await _call(hass, "pause")
+        action.assert_awaited_once_with("mower_logic:mowing/pause")
 
 
 async def test_no_start_with_the_emergency_stop_on(hass: HomeAssistant, mower: Mower) -> None:

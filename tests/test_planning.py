@@ -551,6 +551,17 @@ async def test_mow_leftovers(hass: HomeAssistant, entry: MockConfigEntry, no_con
         assert rpc.calls == []
         action.assert_not_awaited()
 
+        # an emergency stop while the planner got them ready: no start
+        send(mower, "robot_state/json", ROBOT_STATE)
+        rpc.answers["planner.leftovers"] = lambda params: (
+            send(mower, "robot_state/json", {**ROBOT_STATE, "emergency": 1}),
+            {**PLANNER_ANSWERS["planner.leftovers"], "armed": 2},
+        )[1]
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: button}, blocking=True)
+        assert err.value.translation_key == "emergency_active"
+        action.assert_not_awaited()
+
 
 def test_what_the_card_draws_is_numbers() -> None:
     """Points of plans, leftovers and tight places go into the card's svg: only finite numbers get there."""

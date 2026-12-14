@@ -95,10 +95,11 @@ async def test_actions(hass: HomeAssistant, hass_ws_client: WebSocketGenerator, 
         assert (await client.receive_json())["success"]
         action.assert_awaited_once_with("mower_logic:idle/start_mowing")
 
-        # paused only while mowing
+        # stopping goes out also when the mower doesn't offer it right now, it drops one it doesn't take
+        action.reset_mock()
         await client.send_json_auto_id({"type": "mowbite/action", "entity_id": MOWER, "action": "pause"})
-        msg = await client.receive_json()
-        assert msg["error"]["code"] == "action_unavailable"
+        assert (await client.receive_json())["success"]
+        action.assert_awaited_once_with("mower_logic:mowing/pause")
 
         # resetting the emergency stop is a choice: only with the button for it switched on
         action.reset_mock()
@@ -127,6 +128,22 @@ async def test_nothing_moves_with_the_emergency_stop_on(
         action.assert_not_awaited()
         # and the leftovers weren't got ready for a start that didn't come
         rpc.assert_not_awaited()
+
+
+async def test_leftovers_checked_again_after_getting_them_ready(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, mower: Mower
+) -> None:
+    """The planner takes a while: an emergency stop that came meanwhile keeps the start from going out."""
+
+    async def arm(method: str, params: object = None, timeout: float = 20) -> dict[str, float]:
+        send(mower, "robot_state/json", {**ROBOT_STATE, "emergency": 1})
+        return {"armed": 900.0}
+
+    client = await hass_ws_client(hass)
+    with patch.object(mower, "async_action", AsyncMock()) as action, patch.object(mower, "async_rpc", arm):
+        await client.send_json_auto_id({"type": "mowbite/action", "entity_id": MOWER, "action": "mow_leftovers"})
+        assert (await client.receive_json())["error"]["code"] == "emergency_active"
+    action.assert_not_awaited()
 
 
 async def test_leftovers_need_a_start_and_something_armed(

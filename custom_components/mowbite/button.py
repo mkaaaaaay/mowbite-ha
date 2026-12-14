@@ -227,12 +227,13 @@ class MowbiteLeftoversButton(MowbiteEntity, ButtonEntity):
         if refused := self.mower.refusal(ACTION_START):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key=refused)
         try:
-            await self._planning.async_arm_leftovers()
-            await self.mower.async_action(ACTION_START)
+            refused = await self._planning.async_mow_leftovers()
         except CannotConnect as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
         except (RpcError, TimeoutError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="planner_failed") from err
+        if refused:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key=refused)
 
 
 class MowbiteAngleResetButton(MowbiteEntity, ButtonEntity):

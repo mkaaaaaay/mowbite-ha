@@ -480,14 +480,32 @@ def test_refusal() -> None:
     assert mower.refusal(start) == "action_unavailable"
     send(mower, "actions/json", ACTIONS)
     assert mower.refusal(start) is None
-    assert mower.refusal(home) == "action_unavailable"
+    # stopping goes out whatever the list says: an empty or old one mustn't keep a driving mower from pausing
+    assert mower.refusal(home) is None
+    send(mower, "actions/json", [])
+    assert mower.refusal("mower_logic:mowing/pause") is None
+    assert mower.refusal(home) is None
+    assert mower.refusal(start) == "action_unavailable"
+    send(mower, "actions/json", ACTIONS)
     # the mower goes on offering start while its emergency stop is on
     send(mower, "robot_state/json", {**ROBOT_STATE, "emergency": 1})
     assert mower.refusal(start) == "emergency_active"
     assert mower.refusal("mower_logic/reset_emergency") is None
     send(mower, "robot_state/json", ROBOT_STATE)
-    with patch.object(mower_module.time, "monotonic", return_value=mower_module.time.monotonic() + mower_module.STALE_AFTER + 1):
+    now = mower_module.time.monotonic()
+    # setting it moving or releasing it takes a robot_state of the last seconds, the mower still counts as there
+    with patch.object(mower_module.time, "monotonic", return_value=now + mower_module.FRESH_FOR_MOVING + 1):
+        assert mower.available
         assert mower.refusal(start) == "action_unavailable"
+        assert mower.refusal("mower_logic/reset_emergency") == "action_unavailable"
+        assert mower.refusal(home) is None
+    with patch.object(mower_module.time, "monotonic", return_value=now + mower_module.STALE_AFTER + 1):
+        assert mower.refusal(start) == "action_unavailable"
+    # while it isn't known whether MowBite OS's interface fits, nothing sets it moving or releases it
+    mower.misfit = None
+    assert mower.refusal(start) == "action_unavailable"
+    assert mower.refusal("mower_logic/reset_emergency") == "action_unavailable"
+    assert mower.refusal(home) is None
 
 
 def test_only_finite_numbers() -> None:
@@ -555,6 +573,19 @@ async def test_rpc_error_says_what_the_mower_said() -> None:
     with pytest.raises(mower_module.RpcError) as err:
         await task
     assert (err.value.code, err.value.data, str(err.value)) == (-32000, {"code": "BODY_OUT"}, "the body doesn't fit")
+
+
+async def test_rpc_params_always_an_object() -> None:
+    """Older MowBite OS hosts turn down params that aren't an object: none given or a list goes out as {}."""
+    mower = _mower()
+    mower._client = SimpleNamespace(publish=AsyncMock())
+    for given, sent in ((None, {}), ([], {}), ({"date": "20261212"}, {"date": "20261212"})):
+        task = asyncio.create_task(mower.async_rpc("events.history", given))
+        await asyncio.sleep(0)
+        request = json.loads(mower._client.publish.await_args.args[1])
+        assert request["params"] == sent
+        send(mower, "rpc/response", {"id": request["id"], "result": []})
+        await task
 
 
 async def test_action_needs_a_connection() -> None:

@@ -24,7 +24,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, OS_API_BREAK
 from .events import SEVERITY_ERROR, SEVERITY_WARNING, Texts, interpret
 from .features import EVENTS, MAP, RPC, Features
-from .mower import CannotConnect, Mower, RpcError, finite_number, finite_numbers
+from .mower import ACTION_START, CannotConnect, Mower, RpcError, finite_number, finite_numbers
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -409,6 +409,9 @@ class Planning:
         mower = self._mower
         if mower.connected != self._connected:
             self._connected = mower.connected
+            # a mower that said which interface it speaks says it again after each connect, until then it's unknown
+            if self._features.has(RPC + SYSTEM_INFO):
+                mower.misfit = None
             if mower.connected:
                 self._hello()
             else:
@@ -544,12 +547,17 @@ class Planning:
         """What MowBite OS says it is, False when the mower has system.info and didn't answer it. With another break
         level of its interface than this integration speaks nothing is sent that sets the mower moving or releases
         it, and a repair says so. OpenMower has no system.info and nothing is held"""
+        if self.has(SYSTEM_INFO) and self.system is None:
+            # offered but not told yet: nothing sets it moving before it is
+            self._mower.misfit = None
         info = await self._rpc(SYSTEM_INFO, {}) if self.has(SYSTEM_INFO) else None
         if self.has(SYSTEM_INFO) and not isinstance(info, dict):
             return False
         self.system = {key: info.get(key) for key in ("name", "version", "platform", "api", "api_break")} if info else None
         level = (self.system or {}).get("api_break")
-        self._mower.misfit = self.os and isinstance(level, int) and not isinstance(level, bool) and level != OS_API_BREAK
+        # api_break is a field MowBite OS always gives, without a whole number it doesn't fit either
+        fits = isinstance(level, int) and not isinstance(level, bool) and level == OS_API_BREAK
+        self._mower.misfit = self.os and not fits
         if self._mower.misfit:
             ir.async_create_issue(
                 self._hass,
@@ -804,6 +812,16 @@ class Planning:
         result = await self._mower.async_rpc(LEFTOVERS, {"arm": True})
         if not isinstance(result, dict) or not result.get("armed"):
             raise RpcError("no leftovers armed")
+
+    async def async_mow_leftovers(self) -> str | None:
+        """Gets the leftovers ready and starts, or says why it didn't start (as Mower.refusal). Checked again once they
+        are ready, the planner takes a while and an emergency stop may have come meanwhile; left ready without a start
+        they end by themselves after the planner's 15 min. Raises RpcError, CannotConnect or TimeoutError."""
+        await self.async_arm_leftovers()
+        if refused := self._mower.refusal(ACTION_START):
+            return refused
+        await self._mower.async_action(ACTION_START)
+        return None
 
     async def async_reset_angle(self) -> None:
         await self._mower.async_rpc(ANGLE_RESET, {})

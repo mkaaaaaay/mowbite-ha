@@ -51,9 +51,12 @@ ACTION_SKIP_PATH = "mower_logic:mowing/skip_path"
 # what sets the mower moving: held back while its emergency stop is on, or while its state or what it takes right
 # now isn't known
 MOVING = frozenset({ACTION_START, ACTION_CONTINUE})
-# what isn't sent to a MowBite OS whose interface this integration doesn't speak: what sets it moving and what
-# releases it. Stopping always goes out
+# what isn't sent to a MowBite OS whose interface this integration doesn't speak, or before it said which one: what
+# sets it moving and what releases it. it also needs a fresh robot_state
 HELD_ON_MISFIT = MOVING | {ACTION_RESET_EMERGENCY}
+# stopping goes out whenever there's a connection, also when the action list doesn't offer it (empty after a restart
+# of the mower's monitoring, or old): one the mower doesn't take is dropped there
+STOPPING = frozenset({ACTION_PAUSE, ACTION_HOME})
 
 # what MowBite OS drives for while its state is IDLE (robot_state's current_sub_state, there in capitals): to a place,
 # a calibration drive, a step of its setup
@@ -70,6 +73,8 @@ KEY_LOGIN = "login"
 # robot_state comes about once a second while ros runs, this long without it the mower counts as gone
 # even if the broker is still there. the sensors come as often, each one counts as long after it came last
 STALE_AFTER = 30
+# what sets it moving or releases it goes out only with a robot_state at most this old (s), like the app does it
+FRESH_FOR_MOVING = 5
 RECONNECT_MIN = 5
 RECONNECT_MAX = 60
 
@@ -345,7 +350,9 @@ class Mower:
         # the same event twice (a second subscription, a broker resending) would be a second push
         self._seen: deque[str] = deque(maxlen=200)
         # MowBite OS with another break level of its interface than this integration speaks (planning sets it)
-        self.misfit = False
+        # whether MowBite OS speaks another level of its interface, None while a mower that has said it once hasn't
+        # said it again since connecting
+        self.misfit: bool | None = False
         # the emergency stop that's on as listeners were told, None without one, and when (monotonic)
         self.emergency_event: dict[str, Any] | None = None
         self._emergency_at = 0.0
@@ -439,15 +446,20 @@ class Mower:
         """
         if not self._connected:
             return "not_connected"
-        if self.misfit and action_id in HELD_ON_MISFIT:
-            return "api_mismatch"
+        if action_id in STOPPING:
+            return None
+        if action_id in HELD_ON_MISFIT:
+            if self.misfit:
+                return "api_mismatch"
+            if self.misfit is None or not self.available or time.monotonic() - self._state_at >= FRESH_FOR_MOVING:
+                return "action_unavailable"
         enabled = self.action_enabled(action_id)
         if enabled is False:
             return "action_unavailable"
         if action_id in MOVING:
             if (self.state or {}).get("emergency"):
                 return "emergency_active"
-            if not self.available or enabled is None:
+            if enabled is None:
                 return "action_unavailable"
         return None
 
@@ -466,7 +478,8 @@ class Mower:
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._rpc[request_id] = future
         try:
-            payload = {"jsonrpc": "2.0", "method": method, "params": params, "id": request_id}
+            # params are always an object, older MowBite OS hosts turn down anything else
+            payload = {"jsonrpc": "2.0", "method": method, "params": params if isinstance(params, dict) else {}, "id": request_id}
             await self._client.publish(self._prefix + TOPIC_RPC_REQUEST, json.dumps(payload))
             async with asyncio.timeout(timeout):
                 return await future
