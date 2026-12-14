@@ -137,6 +137,7 @@ A mower that runs [MowBite OS](https://github.com/mkaaaaaay/mowbite-os), new in 
 | **Cameras** | New in 0.8.0: a camera entity for each camera of the mower, with its live picture in Home Assistant's camera view and picture cards. A camera that gives MJPEG comes through Home Assistant, also away from home, the mower itself is not reached from outside. Everyone watching in Home Assistant shares one stream from the mower, which gives at most two at once, the MowBite app counts too. A still on a dashboard is the newest picture while someone watches, otherwise one is taken at most every 10 s. New in 0.8.2: a camera that only gives WebRTC, like the Tron's stereo camera, plays it in Home Assistant's camera view, as smooth as in the app. Its picture goes from the mower straight to the browser, so it only shows where the browser reaches the mower (at home or through a VPN), each viewer takes one of the mower's places, and it has no still. |
 | **Last obstacle** | New in 0.8.0, on mowers with an obstacle sensor: the photo of the obstacle seen last, with what it was and what the mower did. Off at first, it can show people in the garden. |
 | **Obstacle detection** | New in 0.7.1, on mowers with an obstacle sensor: a sensor says whether the detection sees, and why not (too dark, lens covered, no picture and more). An event tells when that changes, and another one when mowing starts while it can't see. The mower mows on then, the event is only a notice. |
+| **Theft alarm** | New in 0.8.7, from MowBite OS api 95: a binary sensor is on while the mower was moved or carried off as it stood idle, with why, since when and how far. An event tells it, and another one when it's cleared. It is cleared in the MowBite app, its position stays there. Home Assistant asks for it each time the mower comes back, and keeps it on while the mower is gone (after a restart of Home Assistant it's unknown until the mower is back). |
 | **Interface level** | If MowBite OS speaks another level of its interface than this integration, the mower is only paused or sent home from here until both fit. A repair says which one to update. |
 
 > [!WARNING]
@@ -153,7 +154,9 @@ off for the winter. None of them shows that your mower can't do.
 <summary><b>Always there</b></summary>
 
 - **The mower**: start, pause and go home. Start, continue and mowing the leftovers are refused while an emergency
-  stop is on, also from an automation.
+  stop is on, also from an automation, and checked again once the planner got the leftovers ready. They and the
+  emergency reset go out only with a state of the mower from the last 5 seconds, and on MowBite OS only once it told
+  the level of its interface since connecting. Pause and go home always go out while connected.
 - **Sensors**: battery, state, GPS quality and accuracy, battery voltage and mow motor temperature. Off by default:
   charge voltage and current, motor controller temperatures, mow motor current and speed.
 - **Binary sensors**: emergency stop, charging, rain and whether the GPS has a fix.
@@ -166,7 +169,7 @@ off for the winter. None of them shows that your mower can't do.
   idle, not as docked, so an automation for "docked" only fires in the dock.
 - **Buttons**: skip an area and reset an emergency stop. The reset is off by default, an emergency stop has a reason
   out at the mower. Only with that button switched on does the card offer the reset too, and it asks before it sends
-  it.
+  it. The question closes by itself after 15 seconds.
 - **How far it got**: the area being mowed, how far through it is, the last problem the mower had (a docking retry,
   GPS lost, an emergency stop) and the lawn's area.
 
@@ -209,8 +212,8 @@ off for the winter. None of them shows that your mower can't do.
 All areas done, heading home (with the reason: battery, rain, mow motor too hot or sent home), docked, left the dock,
 docking retry, docking or undocking failed, navigation error, mow motor didn't start, GPS lost while mowing,
 emergency stop and cleared, fully charged, job dropped, mower started, shut down. On MowBite OS also: mowing not
-started, paused and position jumped, each with its reason, obstacle detection stopped seeing or sees again, and
-mowing started while it can't see.
+started, paused and position jumped, each with its reason, obstacle detection stopped seeing or sees again,
+mowing started while it can't see, theft alarm and cleared, and the mobile connection changed (mowers with a modem).
 
 An emergency stop is told once it has lasted 10 seconds, like MowBite's own notifications do it, also one that is on
 when Home Assistant starts. A navigation error is told only when the mower doesn't head home right after it
@@ -237,7 +240,9 @@ with MowBite's own words. Like in the app some buttons only show when they're of
 mower mows, "Reset emergency" while an emergency stop is on (with the integration's button for it switched on).
 While a mower with a camera mows (MowBite OS), the card shows a camera's live picture (MJPEG) under the map, the one
 looking ahead first, then to the sides and the rear, and nothing of it otherwise or while the page is in the
-background. A tap opens the camera in Home Assistant.
+background. A tap opens the camera in Home Assistant. While the connection to Home Assistant is gone, after a restart
+for example, the card shows the last state as old and takes no taps, then subscribes anew. Paused, the pause button
+becomes "Continue", a tap in the 1.5 seconds after that change is left out, it was meant for the pause.
 
 New in 0.8.5: with several mowers, one card can show each of them. Under "Other mowers to switch to in the card" pick
 the others, the card then has a list at its top to switch, like the app's. Each browser keeps its own pick. The
@@ -303,8 +308,9 @@ https://github.com/mkaaaaaay/mowbite-ha/blob/main/blueprints/automation/mowbite/
 
 Make an automation from it, pick the mower's events entity, your phone (with the Home Assistant app) and the events
 you want to hear about. Every message has buttons to snooze for an hour or until the next morning. Problems (an
-emergency stop, docking failed) still come then. A switch pauses all of them as long as you like. Errors come through
-as time-sensitive on iOS and with high priority on Android.
+emergency stop, docking failed, a theft alarm) still come then. A switch pauses all of them as long as you like.
+Errors and a theft alarm come through as time-sensitive on iOS and with high priority on Android. The theft alarm is
+in the blueprint from 0.8.7 on: a blueprint you have from before doesn't know it, import it again over the old one.
 
 ## How it works
 
@@ -363,8 +369,14 @@ node scripts/build-art.mjs <path to MowBite>
 
 Copyright 2026 mkay
 
-[GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html), see [LICENSE](LICENSE). You may use, change and pass on MowBite
-for Home Assistant under the terms of that license. It comes without any warranty.
+[GNU Affero General Public License v3.0](https://www.gnu.org/licenses/agpl-3.0.html) (AGPL-3.0-only), see
+[LICENSE](LICENSE). You may use, change and pass on MowBite for Home Assistant, also commercially, as long as what you
+pass on or offer over a network stays under the same license with its source. For terms other than the AGPL a separate
+license is available from the licensor, for contact see the profile of [mkaaaaaay](https://github.com/mkaaaaaay). With
+a contribution you give the licensor the right to use it under any terms as well, commercial ones too, and you confirm
+that you may do so. MowBite for Home Assistant comes without any warranty.
 
-- `mowbite-art.js` and `mowbite-app.js` in `custom_components/mowbite/frontend` are built from the sources of the
-  [MowBite app](https://github.com/mkaaaaaay/mowbite).
+- `mowbite-art.js` and `mowbite-app.js` in `custom_components/mowbite/frontend` and `mower_models.json` are built from
+  the sources of the [MowBite app](https://github.com/mkaaaaaay/mowbite) and keep the license of the app version they
+  are built from, named at their top. Both scripts hold [clipper-lib](https://www.npmjs.com/package/clipper-lib)
+  (Clipper by Angus Johnson, Boost Software License 1.0, with a part of jsbn by Tom Wu under its own license).
