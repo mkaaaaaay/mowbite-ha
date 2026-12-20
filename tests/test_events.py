@@ -156,6 +156,19 @@ def test_every_type_fired_is_declared() -> None:
         {"type": "ALARM", "state": "taken", "reason": "FAR_FROM_DOCK"},
         {"type": "ALARM", "state": "none", "reason": "CLEARED"},
         {"type": "CELLULAR", "severity": "info"},
+        {"type": "OBSTACLE_STATUS_MISSING", "age_s": 3.0},
+        {"type": "CELLULAR_LIMIT", "percent": 80},
+        {"type": "DOCKING_REALIGN", "cause": "gate"},
+        {"type": "DOCK_MOVED", "reason": "STATION_MOVED"},
+        {"type": "DOCK_CONTACTS_CHECK", "reason": "CONTACTS_CHECK"},
+        {"type": "OPENMOWER_SWITCH", "reason": "BACK"},
+        {"type": "PIECE_LEFT_OUT", "reason": "POSITION_UNSTABLE", "retry": True},
+        {"type": "PIECE_MOWED", "area_id": "a", "path": 1, "first": 2, "last": 5},
+        {"type": "TALK_STARTED", "severity": "info"},
+        {"type": "TALK_ENDED", "reason": "TIME", "seconds": 600},
+        {"type": "WAITING_FOR_SIGHT", "reason": "TOO_DARK"},
+        {"type": "CHARGING_LOST", "reason": "NO_DOCK_CONTACT"},
+        {"type": "CHARGING_SLOW", "current": 0.2, "limit": 0.5, "battery_percentage": 12},
     ]
     fired = {interpret(e, "MOWING", EN)[0] for e in events}
     assert fired == set(EVENT_TYPES)

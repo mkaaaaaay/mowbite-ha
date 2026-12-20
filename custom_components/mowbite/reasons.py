@@ -66,7 +66,8 @@ def _first(variants: Any, event: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _number(value: float, digits: int | None, lang: str) -> str:
+def decimal(value: float, digits: int | None, lang: str) -> str:
+    """A number as the language writes it, with digits decimals (as it is with None)."""
     text = f"{value:.{digits}f}" if digits is not None else str(value)
     return text.replace(".", ",") if lang == "de" else text
 
@@ -80,7 +81,7 @@ def fill(template: str, values: dict[str, Any], lang: str) -> str:
         if value is None or (isinstance(value, float) and math.isnan(value)):
             return "?"
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return _number(value, digits, lang)
+            return decimal(value, digits, lang)
         return str(value)
 
     return _FIELD.sub(one, template)

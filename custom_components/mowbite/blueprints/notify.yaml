@@ -31,6 +31,8 @@ blueprint:
         - mow_motor_spinup_failed
         - mowing_refused
         - started_without_sight
+        - dock_moved
+        - dock_contacts_check
         - job_complete
       selector:
         select:
@@ -58,11 +60,29 @@ blueprint:
               value: started_without_sight
             - label: Obstacle detection stopped seeing or sees again (MowBite OS)
               value: obstacle_sight
+            - label: Obstacle detection gets no status while a job runs, or gets it again (MowBite OS)
+              value: obstacle_status_missing
             - label: GPS lost while mowing
               value: gps_lost
             - label: Docking retry
               value: docking_retry
-            - label: All areas done
+            - label: Docking lined up again (MowBite OS)
+              value: docking_realign
+            - label: Dock moved? (MowBite OS)
+              value: dock_moved
+            - label: Check the charging contacts (MowBite OS)
+              value: dock_contacts_check
+            - label: Waiting until the sensor behind sees, before backing up on a strip (MowBite OS)
+              value: waiting_for_sight
+            - label: Not charging on the dock (MowBite OS)
+              value: charging_lost
+            - label: Charging only slowly, battery cold or deeply discharged (MowBite OS)
+              value: charging_slow
+            - label: Piece of a path left out, the position lost there again and again or by you (MowBite OS)
+              value: piece_left_out
+            - label: Piece left out mowed later (MowBite OS)
+              value: piece_mowed
+            - label: All areas done (on MowBite OS with the pieces left out)
               value: job_complete
             - label: Heading home (battery, rain, mow motor hot, paused)
               value: heading_home
@@ -82,6 +102,14 @@ blueprint:
               value: alarm_cleared
             - label: Mobile connection changed (MowBite OS, mowers with a modem)
               value: cellular
+            - label: Mobile data at 80 % of the limit or used up (MowBite OS, mowers with a modem)
+              value: cellular_limit
+            - label: Going back to OpenMower (MowBite OS)
+              value: openmower_switch
+            - label: Someone talks over the mower's speaker (MowBite OS)
+              value: talk_started
+            - label: Talking over the speaker ended (MowBite OS)
+              value: talk_ended
             - label: Job dropped
               value: job_reset
             - label: Mower started

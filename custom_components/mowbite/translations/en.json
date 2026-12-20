@@ -133,8 +133,14 @@
               "area_started": "Area started",
               "booted": "Mower started",
               "cellular": "Mobile connection changed",
+              "cellular_limit": "Mobile data limit",
+              "charging_lost": "Not charging",
+              "charging_slow": "Charging slowly",
+              "dock_contacts_check": "Check charging contacts",
+              "dock_moved": "Dock moved",
               "docked": "Docked",
               "docking_failed": "Docking failed",
+              "docking_realign": "Docking lined up again",
               "docking_retry": "Docking retry",
               "emergency": "Emergency stop",
               "emergency_cleared": "Emergency cleared",
@@ -147,12 +153,19 @@
               "mowing_refused": "Mowing not started",
               "navigation_error": "Navigation error",
               "obstacle_sight": "Obstacle detection",
+              "obstacle_status_missing": "Obstacle detection without status",
+              "openmower_switch": "Back to OpenMower",
               "paused": "Paused",
+              "piece_left_out": "Piece left out",
+              "piece_mowed": "Piece left out mowed",
               "position_jump": "Position jumped",
               "shutdown": "Shut down",
               "started_without_sight": "Started without obstacle detection",
+              "talk_ended": "Talking over the speaker ended",
+              "talk_started": "Talking over the speaker",
               "undocked": "Left the dock",
-              "undocking_failed": "Leaving the dock failed"
+              "undocking_failed": "Leaving the dock failed",
+              "waiting_for_sight": "Waiting for sight behind"
             }
           }
         }
@@ -431,7 +444,8 @@
           "no_signal": "No picture",
           "too_hot": "Too hot",
           "self_test": "Self-test",
-          "locked_after_crash": "Locked after a crash"
+          "locked_after_crash": "Locked after a crash",
+          "status_missing": "No status"
         }
       }
     },

@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .reasons import SEVERITIES, Reasons, loaded, readable
+from .mower import finite_number
+from .reasons import SEVERITIES, Reasons, decimal, loaded, readable
 
 SEVERITY_ERROR = "error"
 SEVERITY_WARNING = "warning"
@@ -42,6 +43,27 @@ EVENT_TYPES = [
     "alarm",
     "alarm_cleared",
     "cellular",
+    # MowBite OS: the obstacle detection gets no status while a job runs, or gets it again
+    "obstacle_status_missing",
+    # MowBite OS: the month's mobile data reached 80 % of the limit or the limit
+    "cellular_limit",
+    # MowBite OS: docking drove back onto the line, the station seems moved, its contacts want a look
+    "docking_realign",
+    "dock_moved",
+    "dock_contacts_check",
+    # MowBite OS: the updater switches back to OpenMower
+    "openmower_switch",
+    # MowBite OS: a piece of a path left out (the position lost there again and again, or by the user), mowed later
+    "piece_left_out",
+    "piece_mowed",
+    # MowBite OS: someone of the app talks over the mower's speaker, and stopped
+    "talk_started",
+    "talk_ended",
+    # MowBite OS: mowing stands before a path backwards until the sensor behind the mower sees
+    "waiting_for_sight",
+    # MowBite OS: charging stopped on the dock, or only a small current flows (battery cold or deeply discharged)
+    "charging_lost",
+    "charging_slow",
 ]
 
 # what an event of MowBite OS carries around its reason, the rest of its fields are the reason's numbers
@@ -99,6 +121,22 @@ TEXTS: dict[str, dict[str, str]] = {
         "alarm": "Alarm",
         "alarm_cleared": "Alarm cleared",
         "cellular": "Mobile connection changed",
+        "obstacle_status_missing": "Obstacle detection not reporting",
+        "obstacle_status_back": "Obstacle detection reports again",
+        "cellular_limit": "Mobile data limit",
+        "docking_realign": "Docking: lining up again",
+        "dock_moved": "Dock moved?",
+        "dock_contacts_check": "Check the charging contacts",
+        "openmower_switch": "Going back to OpenMower",
+        "piece_left_out": "Piece left out",
+        "piece_mowed": "Piece left out mowed",
+        "left_out_one": "1 piece left out",
+        "left_out": "{n} pieces left out",
+        "talk_started": "Someone talks over the mower's speaker",
+        "talk_ended": "Talking over the speaker ended",
+        "waiting_for_sight": "Waiting for the sensor behind to see",
+        "charging_lost": "Not charging",
+        "charging_slow": "Charging only slowly (battery cold or deeply discharged)",
         "reason_path_failed": "couldn't follow the path",
         "reason_approach_failed": "approach failed",
         "reason_dock_failed": "no contact with the charger",
@@ -147,6 +185,22 @@ TEXTS: dict[str, dict[str, str]] = {
         "alarm": "Alarm",
         "alarm_cleared": "Alarm aufgehoben",
         "cellular": "Mobilfunkverbindung geändert",
+        "obstacle_status_missing": "Hinderniserkennung meldet sich nicht",
+        "obstacle_status_back": "Hinderniserkennung meldet sich wieder",
+        "cellular_limit": "Mobilfunk-Datenlimit",
+        "docking_realign": "Andocken: neu ausrichten",
+        "dock_moved": "Dock verschoben?",
+        "dock_contacts_check": "Ladekontakte prüfen",
+        "openmower_switch": "Zurück zu OpenMower",
+        "piece_left_out": "Stück ausgelassen",
+        "piece_mowed": "Ausgelassenes Stück nachgemäht",
+        "left_out_one": "1 Stück ausgelassen",
+        "left_out": "{n} Stücke ausgelassen",
+        "talk_started": "Jemand spricht über den Lautsprecher des Mähers",
+        "talk_ended": "Sprechen über den Lautsprecher beendet",
+        "waiting_for_sight": "Wartet, bis der Sensor hinten sieht",
+        "charging_lost": "Lädt nicht",
+        "charging_slow": "Lädt nur schwach (Akku kalt oder tiefentladen)",
         "reason_path_failed": "konnte dem Weg nicht folgen",
         "reason_approach_failed": "Anfahrt fehlgeschlagen",
         "reason_dock_failed": "kein Kontakt zur Ladestation",
@@ -241,8 +295,11 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
         attrs.update({k: v for k, v in extra.items() if v is not None})
         return event_type, attrs
 
-    def told(event_type: str, severity: str, head: str | None = None, **extra: Any) -> tuple[str, dict[str, Any]]:
-        """An event of MowBite OS with a fixed reason: in words as the app says it, how bad as the event says"""
+    def told(
+        event_type: str, severity: str, head: str | None = None, *, why_said: bool = True, **extra: Any
+    ) -> tuple[str, dict[str, Any]]:
+        """An event of MowBite OS with a fixed reason: in words as the app says it, how bad as the event says.
+        why_said False: without reasons.json the head alone"""
         found = texts.reasons.describe(event, texts.lang)
         if found is not None:
             message, said = found
@@ -250,7 +307,7 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             # without reasons.json: the head, and the event's english message for the reason
             message, said = texts(head or event_type), None
             why = event.get("message") if isinstance(event.get("message"), str) else None
-            if reason and reason != "MANUAL":
+            if reason and reason != "MANUAL" and why_said:
                 message = f"{message}: {why or readable(reason)}"
         own = event.get("severity")
         severity = own if own in SEVERITIES else said or severity
@@ -294,6 +351,37 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             return told("alarm", SEVERITY_WARNING, alarm=alarm)
         case "CELLULAR":
             return told("cellular", SEVERITY_INFO)
+        case "OBSTACLE_STATUS_MISSING":
+            back = event.get("ok") is True
+            return told(
+                "obstacle_status_missing",
+                SEVERITY_INFO if back else SEVERITY_WARNING,
+                "obstacle_status_back" if back else None,
+            )
+        case "CELLULAR_LIMIT":
+            return told("cellular_limit", SEVERITY_INFO)
+        case "DOCKING_REALIGN":
+            return told("docking_realign", SEVERITY_INFO)
+        case "DOCK_MOVED":
+            return told("dock_moved", SEVERITY_WARNING)
+        case "DOCK_CONTACTS_CHECK":
+            return told("dock_contacts_check", SEVERITY_WARNING)
+        case "OPENMOWER_SWITCH":
+            return told("openmower_switch", SEVERITY_INFO)
+        case "PIECE_LEFT_OUT":
+            return told("piece_left_out", SEVERITY_WARNING)
+        case "PIECE_MOWED":
+            return told("piece_mowed", SEVERITY_INFO)
+        case "TALK_STARTED":
+            return told("talk_started", SEVERITY_INFO)
+        case "TALK_ENDED":
+            return told("talk_ended", SEVERITY_INFO, why_said=False)
+        case "WAITING_FOR_SIGHT":
+            return told("waiting_for_sight", SEVERITY_WARNING)
+        case "CHARGING_LOST":
+            return told("charging_lost", SEVERITY_WARNING)
+        case "CHARGING_SLOW":
+            return told("charging_slow", SEVERITY_INFO)
         case "DOCKING":
             why = home_reason(reason)
             value = _number(reason)
@@ -320,10 +408,10 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             )
         case "DOCKED":
             return fire("docked", SEVERITY_INFO, texts("docked"))
-        case "JOB_COMPLETE":
-            return fire("job_complete", SEVERITY_INFO, texts("job_complete"))
-        case "JOB_RESET":
-            return fire("job_reset", SEVERITY_INFO, texts("job_reset"))
+        case "JOB_COMPLETE" | "JOB_RESET":
+            event_type = kind.lower()
+            said, pieces, metres = left_out(event, texts)
+            return fire(event_type, SEVERITY_INFO, texts(event_type) + said, left_out_pieces=pieces, left_out=metres)
         case "FULLY_CHARGED":
             volts = event.get("battery_voltage")
             if isinstance(volts, (int, float)):
@@ -362,6 +450,19 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
         case "SHUTDOWN":
             return fire("shutdown", SEVERITY_INFO, texts("shutdown"))
     return None
+
+
+def left_out(event: dict[str, Any], texts: Texts) -> tuple[str, int | None, float | None]:
+    """MowBite OS: the pieces of paths a job left unmowed (JOB_COMPLETE, JOB_RESET) in words to add to its message,
+    their number and their length in m. Nothing without such pieces"""
+    pieces = event.get("left_out_pieces")
+    if not isinstance(pieces, int) or isinstance(pieces, bool) or pieces <= 0:
+        return "", None, None
+    metres = finite_number(event.get("left_out"))
+    said = ". " + (texts("left_out_one") if pieces == 1 else texts("left_out", n=pieces))
+    if metres is not None:
+        said += f" ({decimal(metres, 1, texts.lang)} m)"
+    return said, pieces, metres
 
 
 def emergency_message(code: Any, texts: Texts) -> tuple[str, dict[str, Any]]:

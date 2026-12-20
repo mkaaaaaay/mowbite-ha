@@ -347,7 +347,7 @@
      },
      "en": "Docking test by camera",
      "with_reason": false,
-     "de": "Andock-Test nach Kamera"
+     "de": "Andocktest per Kamera"
     },
     {
      "en": "Heading home",
@@ -507,7 +507,7 @@
      "en": "Emergency stop cleared on the mower",
      "severity": "info",
      "with_reason": false,
-     "de": "Notaus am Mäher aufgehoben"
+     "de": "Notaus am Mäher zurückgesetzt"
     },
     {
      "when": {
@@ -516,7 +516,7 @@
      "en": "Emergency cleared",
      "severity": "info",
      "with_reason": false,
-     "de": "Notaus aufgehoben"
+     "de": "Notaus zurückgesetzt"
     },
     {
      "en": "Emergency stop",
@@ -950,12 +950,55 @@
     }
    ]
   },
+  "PIECE_LEFT_OUT": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "reason": "MANUAL"
+     },
+     "en": "Piece left out",
+     "severity": "info",
+     "with_reason": false,
+     "de": "Stück ausgelassen"
+    },
+    {
+     "en": "Piece left out",
+     "de": "Stück ausgelassen"
+    }
+   ]
+  },
+  "PIECE_MOWED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Left-out piece mowed",
+     "de": "Ausgelassenes Stück nachgemäht"
+    }
+   ]
+  },
   "HOST_OS": {
    "severity": "error",
    "variants": [
     {
      "en": "MowBite OS doesn't start",
      "de": "MowBite OS startet nicht"
+    }
+   ]
+  },
+  "HOTSPOT": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "LOGIN"
+     },
+     "en": "Wi-Fi extender off",
+     "de": "WLAN-Repeater aus"
+    },
+    {
+     "en": "Wi-Fi extender paused",
+     "de": "WLAN-Repeater pausiert"
     }
    ]
   },
@@ -1112,6 +1155,173 @@
     }
    ]
   },
+  "TALK_REFUSED": {
+   "severity": "info",
+   "join": {
+    "en": "{head} ({reason})."
+   },
+   "variants": [
+    {
+     "when": {
+      "reason": "LOGIN_OPEN"
+     },
+     "en": "Talking through the mower needs the login. Turn it on in Settings › Mower › Login.",
+     "with_reason": false,
+     "de": "Sprechen über den Mäher geht nur mit Login. Schalte ihn unter Einstellungen › Mäher › Login ein."
+    },
+    {
+     "when": {
+      "reason": "EMERGENCY"
+     },
+     "en": "The emergency stop is on. Talking works again once it's reset.",
+     "with_reason": false,
+     "de": "Der Notaus ist ausgelöst. Sprechen geht wieder, sobald er zurückgesetzt ist."
+    },
+    {
+     "when": {
+      "reason": "BUSY"
+     },
+     "en": "Someone else is talking through the mower right now.",
+     "with_reason": false,
+     "de": "Gerade spricht schon jemand über den Mäher."
+    },
+    {
+     "when": {
+      "reason": "NO_SPEAKER"
+     },
+     "en": "The mower's speaker hasn't been checked yet. Check it in Settings › Mower › Sounds.",
+     "with_reason": false,
+     "de": "Der Lautsprecher des Mähers ist noch nicht geprüft. Prüfe ihn unter Einstellungen › Mäher › Töne."
+    },
+    {
+     "when": {
+      "reason": "MUTED"
+     },
+     "en": "The talk volume is at 0. Turn it up in Settings › Mower › Sounds.",
+     "with_reason": false,
+     "de": "Die Sprachlautstärke steht auf 0. Stell sie unter Einstellungen › Mäher › Töne lauter."
+    },
+    {
+     "when": {
+      "reason": "NO_MEDIA_SERVER"
+     },
+     "en": "The service for picture and sound isn't running on the mower. If it stays like this, restart the mower.",
+     "with_reason": false,
+     "de": "Der Dienst für Bild und Ton läuft auf dem Mäher gerade nicht. Bleibt das so, starte den Mäher neu."
+    },
+    {
+     "when": {
+      "reason": "CELLULAR"
+     },
+     "en": "The mower is on mobile data, where talking is off to save data. It goes with the live view: Settings › Mower › Mobile data.",
+     "with_reason": false,
+     "de": "Der Mäher ist über Mobilfunk verbunden. Um Datenvolumen zu sparen, ist Sprechen dort aus – es gilt dieselbe Einstellung wie fürs Livebild unter Einstellungen › Mäher › Mobilfunk."
+    },
+    {
+     "when": {
+      "reason": "NOT_READY"
+     },
+     "en": "The mower's speaker isn't ready yet. Try again in a moment.",
+     "with_reason": false,
+     "de": "Der Lautsprecher des Mähers ist noch nicht bereit. Versuche es gleich noch einmal."
+    },
+    {
+     "en": "Talking isn't possible right now",
+     "de": "Sprechen ist gerade nicht möglich"
+    }
+   ]
+  },
+  "TALK_STARTED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Someone is talking through the mower",
+     "de": "Jemand spricht über den Mäher"
+    }
+   ]
+  },
+  "TALK_ENDED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "TIME"
+     },
+     "en": "Ended after 10 minutes. Tap the button again to continue.",
+     "with_reason": false,
+     "de": "Nach 10 Minuten beendet. Tippe noch einmal auf die Taste, um weiterzusprechen."
+    },
+    {
+     "when": {
+      "reason": "LOST"
+     },
+     "en": "The connection to the mower broke off.",
+     "with_reason": false,
+     "de": "Die Verbindung zum Mäher ist abgebrochen."
+    },
+    {
+     "when": {
+      "reason": "WARNING"
+     },
+     "en": "Ended: the mower played a warning sound, it comes first.",
+     "with_reason": false,
+     "de": "Beendet, weil der Mäher einen Warnton gespielt hat – der hat Vorrang."
+    },
+    {
+     "when": {
+      "reason": "EMERGENCY"
+     },
+     "en": "Ended by the emergency stop.",
+     "with_reason": false,
+     "de": "Beendet durch den Notaus."
+    },
+    {
+     "when": {
+      "reason": "REVOKED"
+     },
+     "en": "Ended: this device was signed out or the login was turned off.",
+     "with_reason": false,
+     "de": "Beendet, weil dieses Gerät abgemeldet oder der Login ausgeschaltet wurde."
+    },
+    {
+     "when": {
+      "reason": "OFFLINE"
+     },
+     "en": "Ended: the mower went offline.",
+     "with_reason": false,
+     "de": "Beendet, weil der Mäher offline gegangen ist."
+    },
+    {
+     "when": {
+      "reason": "FAILED"
+     },
+     "en": "Talking didn't work. Try again.",
+     "with_reason": false,
+     "de": "Sprechen hat nicht geklappt. Versuche es noch einmal."
+    },
+    {
+     "when": {
+      "reason": "STOPPED"
+     },
+     "en": "Ended",
+     "with_reason": false,
+     "de": "Beendet"
+    },
+    {
+     "when": {
+      "reason": "CLOSED"
+     },
+     "en": "Ended",
+     "with_reason": false,
+     "de": "Beendet"
+    },
+    {
+     "en": "Ended",
+     "with_reason": false,
+     "de": "Beendet"
+    }
+   ]
+  },
   "OBSTACLE_SEEN": {
    "severity": "info",
    "variants": [
@@ -1192,6 +1402,50 @@
     {
      "en": "Bumped into something, it drives around the spot from now on",
      "de": "Gegen etwas gestoßen, umfährt die Stelle ab jetzt"
+    }
+   ]
+  },
+  "EMERGENCY_PHOTO": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Photo of the emergency stop kept",
+     "de": "Foto vom Notaus gespeichert"
+    }
+   ]
+  },
+  "EMERGENCY_IMAGE_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "PHOTO_GONE"
+     },
+     "en": "Photo gone",
+     "de": "Foto nicht mehr da"
+    },
+    {
+     "en": "Photo not loaded",
+     "de": "Foto nicht geladen"
+    }
+   ]
+  },
+  "OBSTACLE_STATUS_MISSING": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "ok": true
+     },
+     "en": "Obstacle detection reports again",
+     "with_reason": false,
+     "de": "Hinderniserkennung meldet sich wieder"
+    },
+    {
+     "en": "Obstacle detection not reporting",
+     "severity": "warning",
+     "with_reason": false,
+     "de": "Hinderniserkennung meldet sich nicht"
     }
    ]
   },
@@ -1504,6 +1758,25 @@
     }
    ]
   },
+  "CELLULAR_LIMIT": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "percent": 100
+     },
+     "en": "Data limit used up, mobile data blocked",
+     "severity": "warning",
+     "with_reason": false,
+     "de": "Datenlimit aufgebraucht, Mobilfunk gesperrt"
+    },
+    {
+     "en": "{percent} % of the data limit used",
+     "with_reason": false,
+     "de": "{percent} % des Datenlimits verbraucht"
+    }
+   ]
+  },
   "ALARM": {
    "severity": "warning",
    "variants": [
@@ -1620,6 +1893,69 @@
     }
    ]
   },
+  "DOCKING_REALIGN": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "cause": "gate"
+     },
+     "en": "Docking: lining up again ({correction} of {of}), it came off the line in front of the dock",
+     "with_reason": false,
+     "de": "Andocken: neu ausrichten ({correction} von {of}), ist von der Linie vor dem Dock abgekommen"
+    },
+    {
+     "when": {
+      "cause": "runup"
+     },
+     "en": "Docking: lining up again ({correction} of {of}), it ran into something before the contacts",
+     "with_reason": false,
+     "de": "Andocken: neu ausrichten ({correction} von {of}), ist vor den Kontakten gegen etwas gefahren"
+    },
+    {
+     "en": "Docking: lining up again ({correction} of {of})",
+     "with_reason": false,
+     "de": "Andocken: neu ausrichten ({correction} von {of})"
+    }
+   ]
+  },
+  "DOCK_MOVED": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Dock moved?",
+     "de": "Dock verschoben?"
+    }
+   ]
+  },
+  "DOCK_CONTACTS_CHECK": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Check the charging contacts",
+     "de": "Ladekontakte prüfen"
+    }
+   ]
+  },
+  "OPENMOWER_SWITCH": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Going back to OpenMower",
+     "with_reason": false,
+     "de": "Zurück zu OpenMower"
+    }
+   ]
+  },
+  "OPENMOWER_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Way back to OpenMower refused",
+     "de": "Weg zurück zu OpenMower abgelehnt"
+    }
+   ]
+  },
   "DOCK_OUTSIDE_AREAS": {
    "severity": "warning",
    "variants": [
@@ -1706,7 +2042,7 @@
      "en": "Safety step failed, the mower drives only while you watch",
      "severity": "warning",
      "with_reason": false,
-     "de": "Sicherheitsschritt durchgefallen, der Mäher fährt nur unter Aufsicht"
+     "de": "Sicherheitsschritt fehlgeschlagen, der Mäher fährt nur unter Aufsicht"
     },
     {
      "when": {
@@ -1862,7 +2198,7 @@
    "variants": [
     {
      "en": "Login: not confirmed, time ran out",
-     "de": "Login: Nicht bestätigt, Zeit abgelaufen"
+     "de": "Login: nicht bestätigt, Zeit abgelaufen"
     }
    ]
   },
@@ -1898,7 +2234,7 @@
    "variants": [
     {
      "en": "Login turned off",
-     "de": "Login ausgeschaltet"
+     "de": "Login deaktiviert"
     }
    ]
   },
@@ -2183,18 +2519,18 @@
     "when": {
      "type": "CALIBRATION_REFUSED"
     },
-    "de": "die letzte Kalibrierfahrt wird noch beendet, versuch es gleich noch mal"
+    "de": "die letzte Kalibrierfahrt wird noch beendet, versuche es gleich noch einmal"
    },
    {
     "en": "the last drive is still stopping, try again in a moment",
     "when": {
      "type": "DRIVE_REFUSED"
     },
-    "de": "die letzte Fahrt wird noch beendet, versuch es gleich noch mal"
+    "de": "die letzte Fahrt wird noch beendet, versuche es gleich noch einmal"
    },
    {
     "en": "the last mow is still stopping, try again in a moment",
-    "de": "der letzte Mähvorgang wird noch beendet, versuch es gleich noch mal"
+    "de": "der letzte Mähvorgang wird noch beendet, versuche es gleich noch einmal"
    }
   ],
   "WRONG_STATE": [
@@ -2395,8 +2731,93 @@
   ],
   "NOT_DOCKED": [
    {
+    "en": "only in the dock",
+    "when": {
+     "type": "OPENMOWER_REFUSED"
+    },
+    "de": "nur im Dock"
+   },
+   {
     "en": "not in the dock, a scheduled start only works from there",
     "de": "nicht im Dock, ein geplanter Start geht nur von dort"
+   }
+  ],
+  "CONTACT_LOST": [
+   {
+    "en": "contact lost in the dock, it drives onto the contacts once more",
+    "de": "Kontakt im Dock verloren, er fährt noch einmal auf die Kontakte"
+   }
+  ],
+  "STATION_MOVED": [
+   {
+    "en": "it docked clearly off the recorded dock several times in a row",
+    "de": "mehrmals hintereinander deutlich neben dem aufgenommenen Dock angedockt"
+   }
+  ],
+  "CONTACTS_CHECK": [
+   {
+    "en": "charging often starts late, the contact drops, or it has to drive onto the contacts again",
+    "de": "Laden beginnt oft spät, Kontakt geht verloren, oder er muss noch einmal auf die Kontakte fahren"
+   }
+  ],
+  "BACK": [
+   {
+    "en": "the MowBite Updater took over the way back",
+    "de": "der MowBite Updater hat den Weg zurück übernommen"
+   }
+  ],
+  "UPDATER": [
+   {
+    "en": "the MowBite Updater doesn't answer or can't do it right now",
+    "de": "der MowBite Updater antwortet nicht oder kann es gerade nicht"
+   }
+  ],
+  "SWITCHING": [
+   {
+    "en": "a switch is running already",
+    "de": "ein Wechsel läuft schon"
+   }
+  ],
+  "BLADE_ON": [
+   {
+    "en": "only with the blade off",
+    "de": "nur mit Messer aus"
+   }
+  ],
+  "ALARM": [
+   {
+    "en": "the alarm is still on, clear it first",
+    "de": "der Alarm ist noch aktiv, hebe ihn zuerst auf"
+   }
+  ],
+  "CELLULAR": [
+   {
+    "en": "to save data, the live view over mobile data is off. You can turn it on under Settings › Mower › Mobile data",
+    "de": "um Datenvolumen zu sparen, ist das Livebild über Mobilfunk deaktiviert – du kannst es unter Einstellungen › Mäher › Mobilfunk aktivieren"
+   }
+  ],
+  "MODEM_FAILED": [
+   {
+    "en": "the mobile modem didn't answer, or not as expected. Wait a moment and try again. If it still doesn't work, restart the modem in Settings › Mower › Mobile data",
+    "de": "das Mobilfunkmodem hat nicht oder nicht wie erwartet geantwortet. Warte kurz und versuche es noch einmal. Klappt es weiterhin nicht, starte das Modem unter Einstellungen › Mäher › Mobilfunk neu"
+   }
+  ],
+  "ESIM_FAILED": [
+   {
+    "en": "the eSIM refused the step, or it failed. Try again, and check the activation code when downloading a profile. If it still doesn't work, ask your provider whether the code is still valid",
+    "de": "die eSIM hat den Schritt abgelehnt, oder er ist gescheitert. Versuche es erneut und prüfe beim Herunterladen eines Profils den Aktivierungscode. Klappt es weiterhin nicht, frage bei deinem Anbieter nach, ob der Code noch gültig ist"
+   }
+  ],
+  "NOT_FOUND": [
+   {
+    "en": "this eSIM profile isn't on the mower. Reload the list of profiles",
+    "de": "dieses eSIM-Profil ist nicht auf dem Mäher. Lade die Liste der Profile neu"
+   }
+  ],
+  "PROTECTED": [
+   {
+    "en": "the maker's profile stays on the eSIM. This profile can be turned off, but not deleted",
+    "de": "das Profil des Herstellers bleibt auf der eSIM. Dieses Profil kann deaktiviert, aber nicht gelöscht werden"
    }
   ],
   "BODY_OUT": [
@@ -2805,14 +3226,14 @@
     "when": {
      "align": "ACCURACY"
     },
-    "de": "Ausrichtung noch unbekannt, beim Suchen wurde die Position schlechter als RTK-Fix: fahr den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
+    "de": "Ausrichtung noch unbekannt (RTK-Fix beim Suchen verloren). Fahr den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
    },
    {
     "en": "heading not known yet, the mower's dimensions aren't loaded yet: drive it 1 to 2 m straight ahead by remote control",
     "when": {
      "align": "BODY"
     },
-    "de": "Ausrichtung noch unbekannt, die Maße des Mähers sind noch nicht geladen: fahr den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
+    "de": "Ausrichtung noch unbekannt, die Maße des Mähers sind noch nicht geladen: fahre den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
    },
    {
     "en": "heading not known yet, too little room here to find it ({needed:1} m all around needed): drive the mower 1 to 2 m straight ahead by remote control",
@@ -2822,7 +3243,7 @@
       "present": true
      }
     },
-    "de": "Ausrichtung noch unbekannt, hier ist zu wenig Platz, um sie zu finden ({needed:1} m rundum nötig): fahr den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
+    "de": "Ausrichtung noch unbekannt – hier ist zu wenig Platz ({needed:1} m rundum nötig). Fahr den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
    },
    {
     "en": "heading not known yet, {driven:1} m straight ahead didn't find it: drive the mower 1 to 2 m straight ahead by remote control",
@@ -2832,7 +3253,7 @@
       "present": true
      }
     },
-    "de": "Ausrichtung noch unbekannt, {driven:1} m geradeaus haben sie nicht gebracht: fahr den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
+    "de": "Ausrichtung noch unbekannt, {driven:1} m geradeaus haben sie nicht gebracht: fahre den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
    },
    {
     "en": "heading not known yet, drive the mower 1 to 2 m straight ahead by remote control",
@@ -2841,7 +3262,7 @@
       "present": true
      }
     },
-    "de": "Ausrichtung noch unbekannt, fahr den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
+    "de": "Ausrichtung noch unbekannt, fahre den Mäher per Fernsteuerung 1 bis 2 m geradeaus"
    },
    {
     "en": "heading not known yet",
@@ -3166,7 +3587,7 @@
   "REVERSING": [
    {
     "en": "reversing takes back the points ahead of it, drive forward to record",
-    "de": "Rückwärtsfahren nimmt die Punkte vor dem Mäher zurück, fahr zum Aufnehmen vorwärts"
+    "de": "Rückwärtsfahren nimmt die Punkte vor dem Mäher zurück, fahre zum Aufnehmen vorwärts"
    }
   ],
   "SAVE_FAILED": [
@@ -3287,13 +3708,13 @@
   "SILENT": [
    {
     "en": "the mower is checking that it stops by itself without its controller, wait a moment and reset again",
-    "de": "der Mäher prüft gerade, ob er ohne Steuerung von selbst anhält, warte kurz und setz den Notaus dann noch mal zurück"
+    "de": "der Mäher prüft gerade, ob er ohne Steuerung von selbst anhält – warte kurz und setze den Notaus dann noch einmal zurück"
    }
   ],
   "LEARNING": [
    {
     "en": "the mower is assigning its inputs, finish or cancel that in the setup",
-    "de": "der Mäher ordnet gerade seine Eingänge zu, schließ das in der Einrichtung ab oder brich es ab"
+    "de": "der Mäher ordnet gerade seine Eingänge zu, schließe das in der Einrichtung ab oder brich es ab"
    }
   ],
   "FOREIGN_HOST": [
@@ -3355,7 +3776,7 @@
   "NOT_READY": [
    {
     "en": "the sound isn't at the mower's speaker yet, or the speaker doesn't answer yet. Wait a moment and try again",
-    "de": "der Ton ist noch nicht beim Lautsprecher des Mähers, oder der Lautsprecher antwortet noch nicht. Warte kurz und versuch es noch einmal"
+    "de": "der Ton ist noch nicht beim Lautsprecher des Mähers, oder der Lautsprecher antwortet noch nicht. Warte kurz und versuche es noch einmal"
    }
   ],
   "TOO_LONG": [
@@ -3419,19 +3840,19 @@
   "CHECKSUM": [
    {
     "en": "the file arrived damaged, upload it again",
-    "de": "die Datei kam beschädigt an, lad sie noch mal hoch"
+    "de": "die Datei kam beschädigt an, lade sie noch einmal hoch"
    }
   ],
   "NO_SPACE": [
    {
     "en": "no space left on the mower, delete another sound of your own or choose a smaller file",
-    "de": "kein Platz mehr auf dem Mäher, lösch einen anderen eigenen Ton oder wähl eine kleinere Datei"
+    "de": "kein Speicherplatz mehr frei – lösche einen anderen eigenen Ton oder wähle eine kleinere Datei"
    }
   ],
   "PART_ORDER": [
    {
     "en": "a part of the file arrived out of order, upload it again",
-    "de": "ein Teil der Datei kam in falscher Reihenfolge an, lad sie noch mal hoch"
+    "de": "ein Teil der Datei kam in falscher Reihenfolge an, lade sie noch einmal hoch"
    }
   ],
   "RESTART_HOLD_STAYS": [
@@ -3443,13 +3864,13 @@
   "CAMERA_BUSY": [
    {
     "en": "two are watching already, at most two at a time",
-    "de": "es schauen schon zwei zu, mehr geht nicht"
+    "de": "es schauen bereits zwei Geräte zu – mehr sind gleichzeitig nicht möglich"
    }
   ],
   "LOCKED_AFTER_CRASH": [
    {
     "en": "the mower's system crashed while this camera ran, it stays off until it's unlocked",
-    "de": "das System des Mähers ist abgestürzt, während diese Kamera lief, sie bleibt aus, bis sie entsperrt ist"
+    "de": "das System ist abgestürzt, während diese Kamera lief – sie bleibt gesperrt, bis du sie wieder freigibst"
    }
   ],
   "NOT_SET_UP": [
@@ -3466,6 +3887,13 @@
   ],
   "NOT_AT_REST": [
    {
+    "en": "only while the mower does nothing and no emergency stop is on",
+    "when": {
+     "type": "OPENMOWER_REFUSED"
+    },
+    "de": "nur wenn der Mäher nichts tut und kein Notaus anliegt"
+   },
+   {
     "en": "only while the mower stands, does nothing and the blade is still",
     "de": "nur wenn der Mäher steht, nichts tut und das Messer still steht"
    }
@@ -3476,7 +3904,7 @@
     "when": {
      "type": "UPDATE_REFUSED"
     },
-    "de": "der Mäher konnte die Änderung nicht übernehmen, versuch es noch mal"
+    "de": "der Mäher konnte die Änderung nicht übernehmen, versuche es noch einmal"
    },
    {
     "en": "the lock of the camera couldn't be deleted: {detail}",
@@ -3560,6 +3988,13 @@
    }
   ],
   "POSITION_UNSTABLE": [
+   {
+    "en": "position unreliable here",
+    "when": {
+     "type": "PIECE_LEFT_OUT"
+    },
+    "de": "Position hier unsicher"
+   },
    {
     "en": "lost the position {times} times in a row without making progress",
     "when": {
@@ -3666,7 +4101,7 @@
   "BLADE_NOT_RELEASED": [
    {
     "en": "the blade isn't released on this mower yet, finish the blade step of the setup",
-    "de": "das Messer ist an diesem Mäher noch nicht freigegeben, in der Einrichtung den Schritt Messer abschließen"
+    "de": "das Messer ist an diesem Mäher noch nicht freigegeben, schließe in der Einrichtung den Schritt Messer ab"
    }
   ],
   "DATA_ROLLBACK": [
@@ -3678,7 +4113,7 @@
   "SELF_TEST": [
    {
     "en": "the camera is still testing itself after the start, for that the mower has to stand with the blade off",
-    "de": "die Kamera prüft sich nach dem Start noch selbst, dafür muss der Mäher stehen und das Messer aus sein"
+    "de": "die Kamera macht nach dem Start gerade ihren Selbsttest – dafür muss der Mäher mit ausgeschaltetem Messer stillstehen"
    }
   ],
   "KERNEL_CRASH": [
@@ -3729,7 +4164,7 @@
    },
    {
     "en": "the mower can't write to its storage, starting is blocked until it can",
-    "de": "der Mäher kann seinen Speicher nicht beschreiben, Starten ist gesperrt, bis es wieder geht"
+    "de": "der Speicher des Mähers ist nicht beschreibbar – bis das behoben ist, bleibt der Start gesperrt"
    }
   ],
   "CRASH_LOOP": [
@@ -3931,6 +4366,78 @@
     "de": "nicht genug Platz auf dem Mäher, um das Update zu entpacken"
    }
   ],
+  "NO_FIREWALL": [
+   {
+    "en": "the mower couldn't set up the protection for its Wi-Fi, so it stays off. Restart the mower; if that doesn't help, make a support package.",
+    "de": "der Mäher konnte den Schutz für sein WLAN nicht einrichten, deshalb bleibt es aus. Starte den Mäher neu. Hilft das nicht, erstelle ein Support-Paket."
+   }
+  ],
+  "NO_UPLINK": [
+   {
+    "en": "the mower itself is offline right now. Once it's back online, the Wi-Fi comes back on.",
+    "de": "der Mäher ist gerade selbst offline. Sobald er wieder online ist, schaltet sich das WLAN wieder ein."
+   }
+  ],
+  "SETUP_AP": [
+   {
+    "en": "the mower's setup Wi-Fi is on and comes first. The extender comes back once the mower is on your home Wi-Fi again.",
+    "de": "das Einrichtungs-WLAN des Mähers ist an und hat Vorrang. Der Repeater kommt zurück, sobald der Mäher wieder in deinem Heim-WLAN ist."
+   }
+  ],
+  "MOWING": [
+   {
+    "en": "off while the mower mows. It comes back on afterwards.",
+    "de": "während des Mähens ist das WLAN aus. Danach schaltet es sich wieder ein."
+   }
+  ],
+  "HOT": [
+   {
+    "en": "the mower is too warm. The Wi-Fi comes back once it has cooled down.",
+    "de": "der Mäher ist zu warm. Das WLAN kommt zurück, sobald er abgekühlt ist."
+   }
+  ],
+  "RADAR_CHANNEL": [
+   {
+    "en": "your home Wi-Fi is on a radar channel, where the mower may not open a Wi-Fi of its own. Set your router to a channel from 36 to 48.",
+    "de": "dein Heim-WLAN liegt auf einem Radarkanal, auf dem der Mäher kein eigenes WLAN öffnen darf. Stell deinen Router auf einen Kanal zwischen 36 und 48."
+   }
+  ],
+  "AP_FAILED": [
+   {
+    "en": "the mower couldn't open its Wi-Fi. It tries again in a few minutes; if it keeps failing, restart the mower.",
+    "de": "der Mäher konnte sein WLAN nicht öffnen. Er versucht es in ein paar Minuten noch einmal. Klappt es weiterhin nicht, starte den Mäher neu."
+   }
+  ],
+  "ADDRESS_CLASH": [
+   {
+    "en": "the network of the mower's Wi-Fi clashes with another network, so it stays off. If restarting the mower doesn't help, make a support package.",
+    "de": "das Netz des Mäher-WLANs überschneidet sich mit einem anderen Netz, deshalb bleibt es aus. Hilft ein Neustart des Mähers nicht, erstelle ein Support-Paket."
+   }
+  ],
+  "LOGIN": [
+   {
+    "en": "the login was turned off, so the extender is off. Turn the login back on in Settings › Mower › Login.",
+    "de": "der Login wurde ausgeschaltet, deshalb ist der Repeater aus. Schalte den Login unter Einstellungen › Mäher › Login wieder ein."
+   }
+  ],
+  "LOGIN_OPEN": [
+   {
+    "en": "the Wi-Fi extender only works with the login on. Turn it on in Settings › Mower › Login.",
+    "de": "der WLAN-Repeater geht nur mit eingeschaltetem Login. Schalte ihn unter Einstellungen › Mäher › Login ein."
+   }
+  ],
+  "NOT_APP": [
+   {
+    "en": "this mower or its system can't do this",
+    "de": "dieser Mäher oder sein System kann das nicht"
+   }
+  ],
+  "NOT_YET": [
+   {
+    "en": "this mower or its system can't do this",
+    "de": "dieser Mäher oder sein System kann das nicht"
+   }
+  ],
   "START_NOT_OK": [
    {
     "en": "the newly installed mower isn't fully up yet: {message}",
@@ -3943,7 +4450,7 @@
    },
    {
     "en": "the newly installed mower isn't fully up yet: a service failed, the Wi-Fi is missing or MowBite OS isn't running yet",
-    "de": "der neu installierte Mäher läuft noch nicht ganz: ein Dienst ist ausgefallen, das WLAN fehlt oder MowBite OS läuft noch nicht"
+    "de": "das neue System läuft noch nicht vollständig (Dienst ausgefallen, kein WLAN oder MowBite OS noch nicht bereit)"
    }
   ],
   "UNSUPPORTED": [
@@ -3965,10 +4472,22 @@
     "de": "der Mäher konnte sich nicht mit diesem WLAN verbinden, die bisherige Verbindung bleibt"
    }
   ],
+  "PHOTO_GONE": [
+   {
+    "en": "the mower no longer has this photo. It keeps only the latest emergency photos for a limited time, and switching emergency photos off deletes them all",
+    "de": "der Mäher hat dieses Foto nicht mehr. Er behält nur die neuesten Notaus-Fotos für eine begrenzte Zeit, und mit dem Ausschalten der Notaus-Fotos löscht er alle"
+   }
+  ],
+  "NO_TRIAL_KERNEL": [
+   {
+    "en": "there's no kernel on the mower that the installer wrote for a test. Write the kernel again with the installer",
+    "de": "auf dem Mäher liegt kein Kernel, den der Installer zum Testen geschrieben hat. Schreibe den Kernel mit dem Installer noch einmal"
+   }
+  ],
   "NO_PASSWORD": [
    {
     "en": "root has no password yet, set one to turn SSH on",
-    "de": "root hat noch kein Passwort, setz eins, um SSH einzuschalten"
+    "de": "root hat noch kein Passwort, setz eins, um SSH zu aktivieren"
    }
   ],
   "NOT_UPDATING": [
@@ -4020,7 +4539,7 @@
       "present": true
      }
     },
-    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, das Dock ist im Weg: fahr den Mäher davon weg"
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, das Dock ist im Weg: fahre den Mäher davon weg"
    },
    {
     "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m, an obstacle is in the way: drive the mower away from it",
@@ -4033,7 +4552,7 @@
       "present": true
      }
     },
-    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, ein Hindernis ist im Weg: fahr den Mäher davon weg"
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, ein Hindernis ist im Weg: fahre den Mäher davon weg"
    },
    {
     "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m, the area ends: drive the mower further into the area",
@@ -4046,7 +4565,7 @@
       "present": true
      }
     },
-    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, die Fläche endet: fahr den Mäher weiter in die Fläche"
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, die Fläche endet: fahre den Mäher weiter in die Fläche"
    },
    {
     "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m",
@@ -4127,7 +4646,7 @@
       "present": true
      }
     },
-    "de": "seit {seconds:0} s kein Lebenszeichen vom Kalibrierprogramm"
+    "de": "seit {seconds:0} s keine Rückmeldung vom Kalibrierprogramm"
    },
    {
     "en": "the calibration program is not running",
@@ -4496,13 +5015,13 @@
   "VERSION": [
    {
     "en": "the setup changed in the meantime, try again",
-    "de": "die Einrichtung hat sich inzwischen geändert, versuch es noch mal"
+    "de": "die Einrichtung hat sich inzwischen geändert, versuche es noch einmal"
    }
   ],
   "PORT_UNKNOWN": [
    {
     "en": "the mower has no such port, reload the list",
-    "de": "diesen Anschluss gibt es am Mäher nicht, lad die Liste neu"
+    "de": "diesen Anschluss gibt es am Mäher nicht, lade die Liste neu"
    }
   ],
   "PORT_IN_USE": [
@@ -4581,7 +5100,7 @@
      "type": "MANUAL_MOWING_REFUSED",
      "cause": "safety_measurement"
     },
-    "de": "die Sicherheitsprüfung der Einrichtung fehlt oder ist nicht bestanden, in der Einrichtung nachholen"
+    "de": "die Sicherheitsprüfung der Einrichtung fehlt oder ist nicht bestanden, hol sie in der Einrichtung nach"
    },
    {
     "en": "the setup's safety check is missing or didn't pass, do it in the setup",
@@ -4589,7 +5108,7 @@
      "type": "MANUAL_BLADE_OFF",
      "cause": "safety_measurement"
     },
-    "de": "die Sicherheitsprüfung der Einrichtung fehlt oder ist nicht bestanden, in der Einrichtung nachholen"
+    "de": "die Sicherheitsprüfung der Einrichtung fehlt oder ist nicht bestanden, hol sie in der Einrichtung nach"
    },
    {
     "en": "no data from the mow motor",
@@ -4597,7 +5116,7 @@
      "type": "MANUAL_MOWING_REFUSED",
      "cause": "telemetry"
     },
-    "de": "keine Daten vom Messermotor"
+    "de": "keine Daten vom Mähmotor"
    },
    {
     "en": "no data from the mow motor",
@@ -4605,7 +5124,7 @@
      "type": "MANUAL_BLADE_OFF",
      "cause": "telemetry"
     },
-    "de": "keine Daten vom Messermotor"
+    "de": "keine Daten vom Mähmotor"
    },
    {
     "en": "it stands on the dock's contacts, drive it off first",
@@ -4613,7 +5132,7 @@
      "type": "MANUAL_MOWING_REFUSED",
      "cause": "dock_contact"
     },
-    "de": "er steht auf den Kontakten des Docks, erst herunterfahren"
+    "de": "er steht auf den Kontakten des Docks, fahre ihn zuerst herunter"
    },
    {
     "en": "it stands on the dock's contacts, drive it off first",
@@ -4621,7 +5140,7 @@
      "type": "MANUAL_BLADE_OFF",
      "cause": "dock_contact"
     },
-    "de": "er steht auf den Kontakten des Docks, erst herunterfahren"
+    "de": "er steht auf den Kontakten des Docks, fahre ihn zuerst herunter"
    },
    {
     "en": "mowing with the blade is turned off on this mower",
@@ -4629,7 +5148,7 @@
      "type": "MANUAL_MOWING_REFUSED",
      "cause": "mow_with_blade"
     },
-    "de": "Mähen mit Messer ist an diesem Mäher ausgeschaltet"
+    "de": "Mähen mit Messer ist an diesem Mäher deaktiviert"
    },
    {
     "en": "mowing with the blade is turned off on this mower",
@@ -4637,7 +5156,7 @@
      "type": "MANUAL_BLADE_OFF",
      "cause": "mow_with_blade"
     },
-    "de": "Mähen mit Messer ist an diesem Mäher ausgeschaltet"
+    "de": "Mähen mit Messer ist an diesem Mäher deaktiviert"
    },
    {
     "en": "emergency stop, reset it first",
@@ -4714,13 +5233,13 @@
   "AUTH_NOT_ARMED": [
    {
     "en": "the login is off",
-    "de": "der Login ist aus"
+    "de": "der Login ist deaktiviert"
    }
   ],
   "AUTH_ARMED": [
    {
     "en": "the login is already on",
-    "de": "der Login ist schon an"
+    "de": "der Login ist schon aktiviert"
    }
   ],
   "AUTH_NO_WINDOW": [
@@ -4786,13 +5305,13 @@
   "ARMING_FAILED": [
    {
     "en": "the login couldn't be turned on, it is off again",
-    "de": "der Login ließ sich nicht einschalten, er ist wieder aus"
+    "de": "der Login ließ sich nicht aktivieren, er ist wieder deaktiviert"
    }
   ],
   "DISARMING_FAILED": [
    {
     "en": "the login couldn't be turned off, it stays on",
-    "de": "der Login ließ sich nicht ausschalten, er bleibt an"
+    "de": "der Login ließ sich nicht deaktivieren, er bleibt aktiviert"
    }
   ],
   "LOGIN_NEEDS_NEWER": [
@@ -4810,13 +5329,13 @@
   "BLADE_HELD": [
    {
     "en": "the blade is on already, turn it off first, then on again here",
-    "de": "das Messer läuft schon, erst ausschalten, dann hier wieder einschalten"
+    "de": "das Messer läuft schon, schalte es erst aus und dann hier wieder ein"
    }
   ],
   "BLADE_TOKEN_EXPIRED": [
    {
     "en": "the blade went off in the meantime, turn it on again",
-    "de": "das Messer ist inzwischen ausgegangen, neu einschalten"
+    "de": "das Messer ist inzwischen ausgegangen, schalte es wieder ein"
    }
   ],
   "REQUESTED": [
@@ -4846,7 +5365,7 @@
   "TELEMETRY": [
    {
     "en": "no data from the mow motor",
-    "de": "keine Daten vom Messermotor"
+    "de": "keine Daten vom Mähmotor"
    }
   ],
   "PAUSE": [
@@ -4864,7 +5383,7 @@
   "REFUSED": [
    {
     "en": "the mower refused the blade (mow motor)",
-    "de": "der Mäher hat das Messer abgelehnt (Messermotor)"
+    "de": "der Mäher hat das Messer abgelehnt (Mähmotor)"
    }
   ],
   "SAFETY_AIR": [
@@ -4919,7 +5438,7 @@
   "NOT_RELEASED": [
    {
     "en": "the emergency stop of the step couldn't be cleared",
-    "de": "der Notaus des Schritts ließ sich nicht aufheben"
+    "de": "der Notaus des Schritts ließ sich nicht zurücksetzen"
    }
   ],
   "DATUM": [
@@ -4958,7 +5477,7 @@
   "RELEASED": [
    {
     "en": "the app stopped following the step, the mower stopped",
-    "de": "die App hat den Schritt nicht mehr begleitet, der Mäher hat angehalten"
+    "de": "die App hat den Schritt nicht mehr begleitet – der Mäher hat sicherheitshalber angehalten"
    }
   ],
   "STARTED_AGAIN": [
@@ -5009,7 +5528,7 @@
   "FIRMWARE_OLDER": [
    {
     "en": "a board's firmware is older than every known one, update it through the manufacturer first",
-    "de": "die Firmware einer Platine ist älter als jede bekannte, aktualisier sie erst über den Hersteller"
+    "de": "die Firmware einer Platine ist älter als jede bekannte, aktualisiere sie zuerst über den Hersteller"
    }
   ],
   "NO_DEVICE_ID": [

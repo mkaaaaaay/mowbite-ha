@@ -133,8 +133,14 @@
               "area_started": "Fläche begonnen",
               "booted": "Mäher gestartet",
               "cellular": "Mobilfunkverbindung geändert",
+              "cellular_limit": "Mobilfunk-Datenlimit",
+              "charging_lost": "Lädt nicht",
+              "charging_slow": "Lädt nur schwach",
+              "dock_contacts_check": "Ladekontakte prüfen",
+              "dock_moved": "Dock verschoben",
               "docked": "Angedockt",
               "docking_failed": "Andocken fehlgeschlagen",
+              "docking_realign": "Andocken neu ausgerichtet",
               "docking_retry": "Andock-Versuch",
               "emergency": "Notaus",
               "emergency_cleared": "Notaus aufgehoben",
@@ -147,12 +153,19 @@
               "mowing_refused": "Mähen nicht gestartet",
               "navigation_error": "Navigationsfehler",
               "obstacle_sight": "Hinderniserkennung",
+              "obstacle_status_missing": "Hinderniserkennung ohne Status",
+              "openmower_switch": "Zurück zu OpenMower",
               "paused": "Pausiert",
+              "piece_left_out": "Stück ausgelassen",
+              "piece_mowed": "Ausgelassenes Stück nachgemäht",
               "position_jump": "Position gesprungen",
               "shutdown": "Heruntergefahren",
               "started_without_sight": "Ohne Hinderniserkennung gestartet",
+              "talk_ended": "Sprechen über den Lautsprecher beendet",
+              "talk_started": "Sprechen über den Lautsprecher",
               "undocked": "Dock verlassen",
-              "undocking_failed": "Abdocken fehlgeschlagen"
+              "undocking_failed": "Abdocken fehlgeschlagen",
+              "waiting_for_sight": "Wartet auf Sicht hinten"
             }
           }
         }
@@ -431,7 +444,8 @@
           "no_signal": "Kein Bild",
           "too_hot": "Zu heiß",
           "self_test": "Selbsttest",
-          "locked_after_crash": "Nach Absturz gesperrt"
+          "locked_after_crash": "Nach Absturz gesperrt",
+          "status_missing": "Kein Status"
         }
       }
     },

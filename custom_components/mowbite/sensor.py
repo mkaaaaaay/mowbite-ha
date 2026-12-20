@@ -42,7 +42,8 @@ PARALLEL_UPDATES = 0
 
 STATES = ["idle", "mowing", "docking", "undocking", "paused", "area_recording", *IDLE_DRIVES]
 
-# whether MowBite OS' obstacle detection sees (os_obstacle_sight): ok, off with the detection switched off, else why not
+# whether MowBite OS' obstacle detection sees (os_obstacle_sight): ok, off with the detection switched off, else why not,
+# status_missing while the logic gets no status from it
 OBSTACLE_SIGHT = "os_obstacle_sight"
 SIGHTS = [
     "ok",
@@ -55,6 +56,7 @@ SIGHTS = [
     "too_hot",
     "self_test",
     "locked_after_crash",
+    "status_missing",
 ]
 
 

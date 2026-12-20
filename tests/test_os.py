@@ -31,6 +31,7 @@ from custom_components.mowbite.app import (
 from custom_components.mowbite.const import CONF_APP_URL, DOMAIN, OS_API_BREAK
 from custom_components.mowbite.events import Texts, interpret
 from custom_components.mowbite.mower import Mower, RpcError
+from custom_components.mowbite.reasons import Reasons
 
 from .conftest import ROBOT_STATE, app_status, send
 from .test_init import _fired
@@ -479,6 +480,10 @@ async def test_obstacle_sight_sensor_comes_with_the_mower_listing_it(hass: HomeA
     send(mower, "sensors/os_obstacle_sight/data", "ok")
     await hass.async_block_till_done()
     assert hass.states.get("sensor.openmower_obstacle_detection").state == "ok"
+    # the logic gets no status from the detection (api 101)
+    send(mower, "sensors/os_obstacle_sight/data", "STATUS_MISSING")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.openmower_obstacle_detection").state == "status_missing"
     # a reason this integration doesn't know yet
     send(mower, "sensors/os_obstacle_sight/data", "FOGGED")
     await hass.async_block_till_done()
@@ -498,6 +503,192 @@ def test_obstacle_sight_events() -> None:
     assert start[1]["severity"] == "warning"
     assert start[1]["message"] == "Mowing started while obstacle detection can't see: the lens is covered or dirty"
     assert start[1]["source"] == "stereo"
+
+
+def test_obstacle_status_missing_events() -> None:
+    texts = Texts("en")
+    missing = {"id": "m1", "t": 1.0, "type": "OBSTACLE_STATUS_MISSING", "severity": "warning", "resume": "auto", "age_s": 3.2}
+    lost = interpret(missing, "MOWING", texts)
+    assert lost[0] == "obstacle_status_missing"
+    assert (lost[1]["severity"], lost[1]["message"], lost[1]["age_s"]) == ("warning", "Obstacle detection not reporting", 3.2)
+    back = interpret({**missing, "severity": "info", "ok": True, "age_s": None}, "MOWING", texts)
+    assert back[0] == "obstacle_status_missing"
+    assert (back[1]["severity"], back[1]["message"], back[1]["ok"]) == ("info", "Obstacle detection reports again", True)
+    assert interpret({**missing, "ok": True}, "MOWING", Texts("de"))[1]["message"] == "Hinderniserkennung meldet sich wieder"
+
+
+@pytest.mark.parametrize(
+    ("event", "event_type", "severity", "message"),
+    [
+        (
+            {"type": "CELLULAR_LIMIT", "severity": "info", "percent": 80, "used_mb": 820, "limit_mb": 1024, "month": "2026-12"},
+            "cellular_limit",
+            "info",
+            "80 % of the data limit used",
+        ),
+        (
+            {"type": "CELLULAR_LIMIT", "severity": "warning", "percent": 100, "used_mb": 1024, "limit_mb": 1024, "month": "2026-12"},
+            "cellular_limit",
+            "warning",
+            "Data limit used up, mobile data blocked",
+        ),
+        (
+            {"type": "DOCKING_REALIGN", "severity": "info", "cause": "gate", "correction": 1, "of": 2},
+            "docking_realign",
+            "info",
+            "Docking: lining up again (1 of 2), it came off the line in front of the dock",
+        ),
+        (
+            {"type": "DOCK_MOVED", "severity": "warning", "reason": "STATION_MOVED", "along": 0.3, "across": 0.2},
+            "dock_moved",
+            "warning",
+            "Dock moved?: it docked clearly off the recorded dock several times in a row",
+        ),
+        (
+            {"type": "DOCK_CONTACTS_CHECK", "severity": "warning", "reason": "CONTACTS_CHECK", "losses": 3, "nudges": 1},
+            "dock_contacts_check",
+            "warning",
+            "Check the charging contacts: charging often starts late, the contact drops, or it has to drive onto the contacts again",
+        ),
+        ({"type": "OPENMOWER_SWITCH", "severity": "info", "reason": "BACK"}, "openmower_switch", "info", "Going back to OpenMower"),
+    ],
+)
+def test_docking_and_host_events(event: dict, event_type: str, severity: str, message: str) -> None:
+    fired = interpret({"id": "d1", "t": 1.0, "resume": "auto", **event}, "DOCKING", Texts("en"))
+    assert (fired[0], fired[1]["severity"], fired[1]["message"]) == (event_type, severity, message)
+
+
+PIECE = {"area_id": "a1", "area_name": "Front", "path": 3, "first": 10, "last": 14, "x": 1.0, "y": 2.0}
+
+
+@pytest.mark.parametrize(
+    ("event", "event_type", "severity", "en", "de"),
+    [
+        (
+            {"type": "PIECE_LEFT_OUT", "severity": "warning", "reason": "POSITION_UNSTABLE", "times": 2, "retry": True,
+             "left_out": 1.5, "message": "lost the position twice here", **PIECE},
+            "piece_left_out",
+            "warning",
+            "Piece left out: lost the position twice here",
+            "Stück ausgelassen: lost the position twice here",
+        ),
+        (
+            {"type": "PIECE_LEFT_OUT", "severity": "info", "reason": "MANUAL", "retry": False, "left_out": 0.8, **PIECE},
+            "piece_left_out",
+            "info",
+            "Piece left out",
+            "Stück ausgelassen",
+        ),
+        ({"type": "PIECE_MOWED", **PIECE}, "piece_mowed", "info", "Piece left out mowed", "Ausgelassenes Stück nachgemäht"),
+        (
+            {"type": "TALK_STARTED", "severity": "info", "resume": "auto"},
+            "talk_started",
+            "info",
+            "Someone talks over the mower's speaker",
+            "Jemand spricht über den Lautsprecher des Mähers",
+        ),
+        (
+            {"type": "TALK_ENDED", "severity": "info", "reason": "TIME", "seconds": 600.0, "detail": ""},
+            "talk_ended",
+            "info",
+            "Talking over the speaker ended",
+            "Sprechen über den Lautsprecher beendet",
+        ),
+        (
+            {"type": "WAITING_FOR_SIGHT", "severity": "warning", "resume": "auto", "reason": "TOO_DARK"},
+            "waiting_for_sight",
+            "warning",
+            "Waiting for the sensor behind to see: too dark",
+            "Wartet, bis der Sensor hinten sieht: too dark",
+        ),
+        (
+            {"type": "CHARGING_LOST", "severity": "warning", "resume": "user", "reason": "NO_CHARGE_CURRENT",
+             "current": 0.0, "limit": 0.5, "message": "in the dock, but no charge current"},
+            "charging_lost",
+            "warning",
+            "Not charging: in the dock, but no charge current",
+            "Lädt nicht: in the dock, but no charge current",
+        ),
+        (
+            {"type": "CHARGING_SLOW", "severity": "info", "resume": "auto", "current": 0.2, "limit": 0.5,
+             "battery_percentage": 3},
+            "charging_slow",
+            "info",
+            "Charging only slowly (battery cold or deeply discharged)",
+            "Lädt nur schwach (Akku kalt oder tiefentladen)",
+        ),
+        (
+            {"type": "JOB_COMPLETE", "left_out_pieces": 2, "left_out": 3.45},
+            "job_complete",
+            "info",
+            "All areas done. 2 pieces left out (3.5 m)",
+            "Alle Flächen fertig. 2 Stücke ausgelassen (3,5 m)",
+        ),
+        (
+            {"type": "JOB_COMPLETE", "left_out_pieces": 1, "left_out": 0.6},
+            "job_complete",
+            "info",
+            "All areas done. 1 piece left out (0.6 m)",
+            "Alle Flächen fertig. 1 Stück ausgelassen (0,6 m)",
+        ),
+        ({"type": "JOB_COMPLETE", "left_out_pieces": 0}, "job_complete", "info", "All areas done", "Alle Flächen fertig"),
+        (
+            {"type": "JOB_RESET", "left_out_pieces": 3},
+            "job_reset",
+            "info",
+            "Interrupted job dropped, the next start begins from the start. 3 pieces left out",
+            "Unterbrochener Job verworfen, der nächste Start beginnt von vorne. 3 Stücke ausgelassen",
+        ),
+    ],
+)
+def test_left_out_and_talk_events(event: dict, event_type: str, severity: str, en: str, de: str) -> None:
+    """Without reasons.json texts: the head, the event's english message for a reason other than MANUAL."""
+    full = {"id": "p1", "t": 1.0, **event}
+    for texts, message in ((Texts("en", Reasons()), en), (Texts("de", Reasons()), de)):
+        fired = interpret(full, "MOWING", texts)
+        assert (fired[0], fired[1]["severity"], fired[1]["message"]) == (event_type, severity, message)
+
+
+def test_left_out_attributes() -> None:
+    fired = interpret(
+        {"id": "p1", "t": 1.0, "type": "PIECE_LEFT_OUT", "reason": "POSITION_UNSTABLE", "retry": True, "left_out": 1.5,
+         **PIECE},
+        "MOWING",
+        Texts("en"),
+    )[1]
+    assert {k: fired[k] for k in ("area_name", "retry", "left_out", "path", "reason")} == {
+        "area_name": "Front", "retry": True, "left_out": 1.5, "path": 3, "reason": "POSITION_UNSTABLE"
+    }
+    done = interpret({"type": "JOB_COMPLETE", "left_out_pieces": 2, "left_out": 3.45}, None, Texts("en"))[1]
+    assert (done["left_out_pieces"], done["left_out"]) == (2, 3.45)
+    assert "left_out" not in interpret({"type": "JOB_COMPLETE"}, None, Texts("en"))[1]
+
+
+def test_charging_lost_with_the_apps_words() -> None:
+    fired = interpret(
+        {"id": "c1", "t": 1.0, "type": "CHARGING_LOST", "severity": "warning", "resume": "user",
+         "reason": "NO_DOCK_CONTACT", "battery_percentage": 40},
+        "IDLE",
+        Texts("en"),
+    )
+    assert fired[0] == "charging_lost"
+    assert fired[1]["message"].startswith("Not charging (40 %)")
+    assert fired[1]["battery_percentage"] == 40
+
+
+async def test_piece_left_out_fires(hass: HomeAssistant, mower: Mower) -> None:
+    fired = _fired(hass)
+    send(mower, "events/json", {"id": "p1", "t": 1.0, "type": "PIECE_LEFT_OUT", "severity": "warning",
+                                "reason": "POSITION_UNSTABLE", "retry": True, "left_out": 1.5, **PIECE})
+    await hass.async_block_till_done()
+    assert fired == ["piece_left_out"]
+
+
+async def test_obstacle_status_missing_fires(hass: HomeAssistant, mower: Mower) -> None:
+    fired = _fired(hass)
+    send(mower, "events/json", {"id": "m1", "t": 1.0, "type": "OBSTACLE_STATUS_MISSING", "severity": "warning", "age_s": 3.0})
+    await hass.async_block_till_done()
+    assert fired == ["obstacle_status_missing"]
 
 
 async def test_started_without_sight_fires(hass: HomeAssistant, mower: Mower) -> None:
