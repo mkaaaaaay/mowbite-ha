@@ -275,7 +275,7 @@ async def test_simulator_run(hass: HomeAssistant, mower: Mower) -> None:
     fired = _fired(hass)
     for i, event in enumerate(SIM_RUN):
         send(mower, "events/json", {"id": str(i), **event})
-        await hass.async_block_till_done()
+        await all_shown(hass)
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=10))
     await hass.async_block_till_done()
     # the NAVIGATION_ERROR was sending it home, the UNDOCKED backing out for another try
@@ -314,7 +314,6 @@ async def test_emergency_stop(hass: HomeAssistant, mower: Mower) -> None:
 async def all_shown(hass: HomeAssistant) -> None:
     """Waits out the events in the same millisecond as the one before, they come a moment later."""
     await asyncio.sleep(SAME_TIME * 2)
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
     await hass.async_block_till_done()
 
 

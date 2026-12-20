@@ -49,7 +49,7 @@ async def test_switch(hass: HomeAssistant, mower: Mower) -> None:
     # off without an end
     assert hass.states.get(UNTIL).state == STATE_UNKNOWN
     _event(mower, "2")
-    await hass.async_block_till_done()
+    await all_shown(hass)
     assert hass.states.get(EVENT).attributes["snoozed"] is True
 
     await hass.services.async_call("switch", "turn_on", {ATTR_ENTITY_ID: SWITCH}, blocking=True)
