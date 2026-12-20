@@ -134,9 +134,9 @@ A mower that runs [MowBite OS](https://github.com/mkaaaaaay/mowbite-os), new in 
 | **Why it stopped** | An emergency stop names its reasons (stop button, lifted, bumper and more). Events tell why mowing did not start, why it paused and that the position jumped, in the words the MowBite app uses. |
 | **Driving while idle** | A drive to a place, a calibration or a setup step is neither docked nor idle. The mower's state is unknown then, the state sensor and the card say what it drives for. |
 | **Skipped areas** | An area the planner can't plan is told as skipped, with why. |
-| **Cameras** | New in 0.8.0: a camera entity for each camera of the mower, with its live picture in Home Assistant's camera view and picture cards. A camera that gives MJPEG comes through Home Assistant, also away from home, the mower itself is not reached from outside. Everyone watching in Home Assistant shares one stream from the mower, which gives at most two at once, the MowBite app counts too. A still on a dashboard is the newest picture while someone watches, otherwise one is taken at most every 10 s. New in 0.8.2: a camera that only gives WebRTC, like the Tron's stereo camera, plays it in Home Assistant's camera view, as smooth as in the app. Its picture goes from the mower straight to the browser, so it only shows where the browser reaches the mower (at home or through a VPN), each viewer takes one of the mower's places, and it has no still. |
+| **Cameras** | New in 0.8.0: a camera entity for each camera of the mower, with its live picture in Home Assistant's camera view and picture cards. A camera that gives MJPEG comes through Home Assistant, also away from home, the mower itself is not reached from outside. Everyone watching in Home Assistant shares one stream from the mower, which gives at most two at once, the MowBite app counts too. A still on a dashboard is the newest picture while someone watches, otherwise one is taken at most every 10 s. New in 0.8.2: a camera that only gives WebRTC, like the Tron's stereo camera, plays it in Home Assistant's camera view, as smooth as in the app. Its picture goes from the mower straight to the browser, so it only shows where the browser reaches the mower (at home or through a VPN), each viewer takes one of the mower's places, and it has no still. Home Assistant only connects to the address the mower gives when it's the mower's own IPv4 in its network, and follows no redirect. |
 | **Last obstacle** | New in 0.8.0, on mowers with an obstacle sensor: the photo of the obstacle seen last, with what it was and what the mower did. Off at first, it can show people in the garden. |
-| **Obstacle detection** | New in 0.7.1, on mowers with an obstacle sensor: a sensor says whether the detection sees, and why not (too dark, lens covered, no picture and more). An event tells when that changes, and another one when mowing starts while it can't see. The mower mows on then, the event is only a notice. |
+| **Obstacle detection** | New in 0.7.1, on mowers with an obstacle sensor: a sensor says whether the detection sees, and why not (too dark, lens covered, no picture and more, from MowBite OS api 101 also no status while it doesn't run). An event tells when that changes, another one when mowing starts while it can't see, and one when it gets no status during a job and again once it does. The mower mows on then, the event is only a notice. |
 | **Theft alarm** | New in 0.8.7, from MowBite OS api 95: a binary sensor is on while the mower was moved or carried off as it stood idle, with why, since when and how far. An event tells it, and another one when it's cleared. It is cleared in the MowBite app, its position stays there. Home Assistant asks for it each time the mower comes back, and keeps it on while the mower is gone (after a restart of Home Assistant it's unknown until the mower is back). |
 | **Interface level** | If MowBite OS speaks another level of its interface than this integration, the mower is only paused or sent home from here until both fit. A repair says which one to update. |
 
@@ -154,7 +154,9 @@ off for the winter. None of them shows that your mower can't do.
 <summary><b>Always there</b></summary>
 
 - **The mower**: start, pause and go home. Start, continue and mowing the leftovers are refused while an emergency
-  stop is on, also from an automation, and checked again once the planner got the leftovers ready. They and the
+  stop is on, also from an automation, and checked again once the planner got the leftovers ready. Leftovers got
+  ready without a start are taken back, so the next start mows everything (a planner that tells its interface, 6
+  or later; with an older one they end after 15 minutes). They and the
   emergency reset go out only with a state of the mower from the last 5 seconds, and on MowBite OS only once it told
   the level of its interface since connecting. Pause and go home always go out while connected.
 - **Sensors**: battery, state, GPS quality and accuracy, battery voltage and mow motor temperature. Off by default:
@@ -214,6 +216,13 @@ docking retry, docking or undocking failed, navigation error, mow motor didn't s
 emergency stop and cleared, fully charged, job dropped, mower started, shut down. On MowBite OS also: mowing not
 started, paused and position jumped, each with its reason, obstacle detection stopped seeing or sees again,
 mowing started while it can't see, theft alarm and cleared, and the mobile connection changed (mowers with a modem).
+From MowBite OS api 101 also: the obstacle detection gets no status during a job or gets it again, the month's
+mobile data at 80 % of the limit or used up, docking lined up again, the dock seems moved, the charging contacts want
+a look, and the mower going back to OpenMower. From MowBite OS api 105 also: a piece of a path left out (the position
+lost there again and again, or by you) and mowed later at the end of the area, all areas done and job dropped with
+the pieces left unmowed, from api 107 someone talking over the mower's speaker and stopping, from api 111 waiting
+until the sensor behind the mower sees before backing up on a strip, and not charging on the dock or charging only
+slowly (api 112).
 
 An emergency stop is told once it has lasted 10 seconds, like MowBite's own notifications do it, also one that is on
 when Home Assistant starts. A navigation error is told only when the mower doesn't head home right after it
@@ -309,8 +318,9 @@ https://github.com/mkaaaaaay/mowbite-ha/blob/main/blueprints/automation/mowbite/
 Make an automation from it, pick the mower's events entity, your phone (with the Home Assistant app) and the events
 you want to hear about. Every message has buttons to snooze for an hour or until the next morning. Problems (an
 emergency stop, docking failed, a theft alarm) still come then. A switch pauses all of them as long as you like.
-Errors and a theft alarm come through as time-sensitive on iOS and with high priority on Android. The theft alarm is
-in the blueprint from 0.8.7 on: a blueprint you have from before doesn't know it, import it again over the old one.
+Errors and a theft alarm come through as time-sensitive on iOS and with high priority on Android. A blueprint you
+have from before doesn't know the newer events (the theft alarm from 0.8.7, the ones of MowBite OS api 101 to 112
+from 0.8.8): import it again over the old one.
 
 ## How it works
 
@@ -356,7 +366,7 @@ node scripts/build-art.mjs <path to MowBite>
   [Google Play](https://play.google.com/store/apps/details?id=io.github.mkaaaaaay.mowbite).
 - [MowBite OS](https://github.com/mkaaaaaay/mowbite-os): the software that runs the mower: positioning, mowing,
   docking and updates.
-- [MowBite OS installer](https://github.com/mkaaaaaay/mowbite-installer): puts MowBite OS on an Airseekers Tron over
+- [MowBite OS installer](https://github.com/mkaaaaaay/airseekers-tron-installer): puts MowBite OS on an Airseekers Tron over
   USB and takes it back to the vendor system.
 - [MowBite Planner](https://github.com/mkaaaaaay/mowbite-planner): the mowing planner, it keeps the whole mower away
   from edges and obstacles, not just its middle.
