@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -26,6 +27,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from webrtc_models import RTCIceCandidateInit
+from yarl import URL
 
 from . import MowbiteConfigEntry
 from .asked import Asked
@@ -124,6 +126,23 @@ async def next_picture(content: aiohttp.StreamReader) -> bytes | None:
     return None
 
 
+
+def mowers_address(url: Any) -> str | None:
+    """url when it's what camera.stream gives: http to the mower's IPv4 in its network. Names, loopback, link-local
+    and the like are never asked from Home Assistant's place"""
+    if not isinstance(url, str):
+        return None
+    try:
+        parsed = URL(url)
+        host = ipaddress.IPv4Address(parsed.host or "")
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https"):
+        return None
+    if host.is_loopback or host.is_link_local or host.is_unspecified or host.is_multicast or host.is_reserved:
+        return None
+    return url
+
 class Feed:
     """One stream of a camera from the mower, shared by everyone watching it here: the mower has two places for all
     its viewers, the app's included. It ends when the last one leaves."""
@@ -165,7 +184,7 @@ class Feed:
     async def _open(self) -> aiohttp.ClientResponse:
         url = await self._url()
         try:
-            response = await async_get_clientsession(self._hass).get(url, timeout=STREAM_TIMEOUT)
+            response = await async_get_clientsession(self._hass).get(url, timeout=STREAM_TIMEOUT, allow_redirects=False)
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture") from err
         # only a stream of pictures is read, whatever else the address gives is not
@@ -276,8 +295,8 @@ class MowbiteCamera(MowbiteEntity, Camera):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key=key) from err
         except (CannotConnect, TimeoutError, aiomqtt.MqttError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
-        url = result.get("url") if isinstance(result, dict) else None
-        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        url = mowers_address(result.get("url") if isinstance(result, dict) else None)
+        if url is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_refused")
         return url
 

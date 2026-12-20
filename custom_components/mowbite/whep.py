@@ -9,6 +9,7 @@ from urllib.parse import urljoin
 import aiohttp
 from homeassistant.exceptions import HomeAssistantError
 from webrtc_models import RTCIceCandidateInit
+from yarl import URL
 
 from .const import DOMAIN
 
@@ -64,7 +65,7 @@ class Whep:
         HomeAssistantError when there is none."""
         try:
             async with self._http.post(
-                url, data=self._offer, headers={"Content-Type": SDP}, timeout=TIMEOUT
+                url, data=self._offer, headers={"Content-Type": SDP}, timeout=TIMEOUT, allow_redirects=False
             ) as response:
                 answer = await response.text()
                 location = response.headers.get("Location")
@@ -73,7 +74,9 @@ class Whep:
                     raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture")
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture") from err
-        self._location = urljoin(url, location) if location else None
+        # the session's place, only at the mower that answered
+        joined = urljoin(url, location) if location else None
+        self._location = joined if joined and URL(joined).origin() == URL(url).origin() else None
         if self._closed:
             # the viewer left while the mower answered
             await self.async_close()
@@ -97,7 +100,7 @@ class Whep:
             return
         try:
             async with self._http.patch(
-                self._location, data=body, headers={"Content-Type": FRAGMENT}, timeout=TIMEOUT
+                self._location, data=body, headers={"Content-Type": FRAGMENT}, timeout=TIMEOUT, allow_redirects=False
             ) as response:
                 if response.status >= 300:
                     _LOGGER.debug("The mower took no candidate: %s", response.status)
@@ -111,7 +114,7 @@ class Whep:
         if location is None:
             return
         try:
-            async with self._http.delete(location, timeout=TIMEOUT):
+            async with self._http.delete(location, timeout=TIMEOUT, allow_redirects=False):
                 pass
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.debug("The session's end didn't reach the mower: %s", err)

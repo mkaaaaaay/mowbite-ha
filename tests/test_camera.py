@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components.camera import CameraEntityFeature, async_get_image
@@ -209,15 +210,54 @@ async def test_only_pictures_are_passed_on(
         await async_get_image(hass, FRONT)
 
 
-async def test_only_web_addresses_are_asked(
-    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, aioclient_mock: AiohttpClientMocker
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///etc/passwd",
+        "http://127.0.0.1:1/",
+        "http://localhost:8889/mjpeg/front",
+        "http://homeassistant:8123/api/",
+        "http://169.254.169.254/latest/",
+        "http://0.0.0.0:8889/",
+        "http://[::1]:8889/",
+        "http://224.0.0.1/",
+    ],
+)
+async def test_only_the_mowers_addresses_are_asked(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, aioclient_mock: AiohttpClientMocker, url: str
 ) -> None:
-    stream = {"url": "file:///etc/passwd", "protocol": "mjpeg", "expires": 2000000000, "detections": True}
+    """camera.stream gives the mower's IPv4 in its network, anything else is not asked from Home Assistant's place."""
+    stream = {"url": url, "protocol": "mjpeg", "expires": 2000000000, "detections": True}
     await setup_mower(hass, entry, FakeRpc(answers(**{"camera.stream": stream})))
     with pytest.raises(HomeAssistantError) as err:
         await async_get_image(hass, FRONT)
     assert err.value.translation_key == "camera_refused"
     assert not aioclient_mock.mock_calls
+
+
+async def test_a_redirect_is_not_followed(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    await setup_mower(hass, entry, FakeRpc(answers()))
+    response = MagicMock(status=302, headers={"Location": "http://127.0.0.1:1/"})
+    session = MagicMock()
+    session.get = AsyncMock(return_value=response)
+    with (
+        patch("custom_components.mowbite.camera.async_get_clientsession", return_value=session),
+        pytest.raises(HomeAssistantError),
+    ):
+        await async_get_image(hass, FRONT)
+    assert session.get.call_args.kwargs["allow_redirects"] is False
+    response.close.assert_called_once()
+
+
+async def test_whep_session_stays_at_the_mower(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """A Location elsewhere than the mower's address gets neither candidates nor the session's end."""
+    aioclient_mock.post(WHEP, status=201, text=ANSWER, headers={"Location": "http://127.0.0.1:9/s1"})
+    whep = Whep(async_get_clientsession(hass), OFFER)
+    assert await whep.async_answer(WHEP) == ANSWER
+    await whep.async_flush()
+    await whep.async_candidate(RTCIceCandidateInit(candidate=CANDIDATE, sdp_mid="1", sdp_m_line_index=1))
+    await whep.async_close()
+    assert [(method.upper(), str(url)) for method, url, *_ in aioclient_mock.mock_calls] == [("POST", WHEP)]
 
 
 async def test_busy(
