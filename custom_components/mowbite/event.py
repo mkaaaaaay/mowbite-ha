@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.event import EventEntity
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
 
 from . import MowbiteConfigEntry
 from .entity import MowbiteEntity
@@ -24,6 +26,10 @@ PARALLEL_UPDATES = 0
 # - an emergency stop counts once it holds this long, one that's gone again before (a bump while leaving the dock)
 #   is no message at all, and no "cleared" either
 HOLD = {"navigation_error": 3, "mow_motor_spinup_failed": 15, "emergency": 10}
+# events waiting for the mower to be back, the newest kept
+WAITING = 20
+# the state is the time of the last event to the millisecond: one in the same millisecond waits this long (s)
+SAME_TIME = 0.002
 
 
 async def async_setup_entry(
@@ -45,6 +51,9 @@ class MowbiteEvent(MowbiteEntity, EventEntity):
         self._entry_id = entry.entry_id
         self._reader = EventReader()
         self._held: dict[str, CALLBACK_TYPE] = {}
+        # due, not shown yet: while the mower is gone, or within the millisecond of the last one
+        self._waiting: list[tuple[str, dict[str, Any]]] = []
+        self._later: CALLBACK_TYPE | None = None
 
     @property
     def available(self) -> bool:
@@ -113,8 +122,38 @@ class MowbiteEvent(MowbiteEntity, EventEntity):
     def _drop_all(self) -> None:
         for event_type in list(self._held):
             self._drop(event_type)
+        self._waiting.clear()
+        if self._later is not None:
+            self._later()
+            self._later = None
+
+    @callback
+    def _update(self) -> None:
+        super()._update()
+        self._show()
 
     @callback
     def _fire(self, event_type: str, attributes: dict[str, Any]) -> None:
-        self._trigger_event(event_type, attributes)
-        self.async_write_ha_state()
+        self._waiting.append((event_type, attributes))
+        del self._waiting[:-WAITING]
+        self._show()
+
+    @callback
+    def _show(self, _now: Any = None) -> None:
+        """The events waiting, in order, each as a change of the state from one time to another: a trigger on the
+        state (the blueprint) sees nothing out of unavailable, nor between two equal times."""
+        if _now is not None:
+            self._later = None
+        while self._waiting and self._later is None and self.available:
+            shown = self.hass.states.get(self.entity_id)
+            if shown is not None and shown.state == STATE_UNAVAILABLE:
+                # back first, the event after it
+                self.async_write_ha_state()
+                if (shown := self.hass.states.get(self.entity_id)) is None or shown.state == STATE_UNAVAILABLE:
+                    return
+            if shown is not None and shown.state == dt_util.utcnow().isoformat(timespec="milliseconds"):
+                self._later = async_call_later(self.hass, SAME_TIME, self._show)
+                return
+            event_type, attributes = self._waiting.pop(0)
+            self._trigger_event(event_type, attributes)
+            self.async_write_ha_state()

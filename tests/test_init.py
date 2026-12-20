@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -21,6 +22,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_restore_cache_with_extra_data,
 )
 
+from custom_components.mowbite.event import SAME_TIME
 from custom_components.mowbite.mower import STALE_AFTER, Mower
 
 from .conftest import ACTIONS, ROBOT_STATE, send
@@ -305,8 +307,65 @@ async def test_emergency_stop(hass: HomeAssistant, mower: Mower) -> None:
     assert state.attributes["message"] == "Emergency stop"
     assert state.attributes["severity"] == "error"
     send(mower, "robot_state/json", {**ROBOT_STATE, "emergency": 0})
-    await hass.async_block_till_done()
+    await all_shown(hass)
     assert fired == ["emergency", "emergency_cleared"]
+
+
+async def all_shown(hass: HomeAssistant) -> None:
+    """Waits out the events in the same millisecond as the one before, they come a moment later."""
+    await asyncio.sleep(SAME_TIME * 2)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
+    await hass.async_block_till_done()
+
+
+def _changes(hass: HomeAssistant) -> list[tuple[str | None, str, str | None]]:
+    """Each change of the event entity: the state before, the state after and its event type."""
+    changes: list[tuple[str | None, str, str | None]] = []
+
+    @callback
+    def changed(event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if new is not None:
+            changes.append((old.state if old else None, new.state, new.attributes.get("event_type")))
+
+    async_track_state_change_event(hass, "event.openmower_events", changed)
+    return changes
+
+
+async def test_a_held_emergency_stop_comes_once_the_mower_is_back(hass: HomeAssistant, mower: Mower) -> None:
+    """Due while the mower was gone: told when it's back, as a change from a time to a time, not out of unavailable."""
+    send(mower, "robot_state/json", {**ROBOT_STATE, "emergency": 1})
+    await hass.async_block_till_done()
+    mower._connected = False
+    mower.check()
+    await hass.async_block_till_done()
+    changes = _changes(hass)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+    await hass.async_block_till_done()
+    assert hass.states.get("event.openmower_events").state == STATE_UNAVAILABLE
+    assert changes == []
+    mower._connected = True
+    mower._notify_all()
+    await hass.async_block_till_done()
+    told = [change for change in changes if change[2] == "emergency"]
+    assert len(told) == 1
+    assert told[0][0] not in (STATE_UNAVAILABLE, told[0][1])
+
+
+async def test_two_events_in_one_millisecond_both_change_the_state(
+    hass: HomeAssistant, mower: Mower, freezer: FrozenDateTimeFactory
+) -> None:
+    """A trigger on the state sees no change between two equal times: the second one comes a moment later."""
+    changes = _changes(hass)
+    send(mower, "events/json", {"id": "1", "type": "UNDOCKED"})
+    send(mower, "events/json", {"id": "2", "type": "AREA", "area_name": "Front"})
+    await hass.async_block_till_done()
+    assert [change[2] for change in changes] == ["undocked"]
+    freezer.tick(0.01)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert [change[2] for change in changes] == ["undocked", "area_started"]
+    assert all(old != new for old, new, _ in changes)
 
 
 async def test_emergency_stop_with_its_reason(hass: HomeAssistant, mower: Mower) -> None:
@@ -440,6 +499,19 @@ async def test_event_messages_follow_the_language(hass: HomeAssistant, mower: Mo
     state = hass.states.get("event.openmower_events")
     # the reason as the bundled reasons.json says it
     assert state.attributes["message"] == "Andocken nach 3 Versuchen fehlgeschlagen (kein Ladekontakt)"
+
+
+@pytest.mark.parametrize("broken", ["_async_card_resource", "install_blueprint", "add_extra_js_url"])
+async def test_the_card_or_blueprint_failing_leaves_the_mower(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, broken: str
+) -> None:
+    """A change of Home Assistant's dashboards or a full disk: the card or the blueprint is missing, the mower not."""
+    entry.add_to_hass(hass)
+    with patch(f"custom_components.mowbite.{broken}", side_effect=RuntimeError("changed")):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(MOWER) is not None
 
 
 async def test_lost_connection(hass: HomeAssistant, mower: Mower) -> None:

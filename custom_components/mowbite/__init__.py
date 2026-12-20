@@ -11,8 +11,6 @@ from pathlib import Path
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.components.lovelace.const import LOVELACE_DATA
-from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME, Platform
 from homeassistant.core import Event, HomeAssistant, callback
@@ -89,6 +87,19 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket.async_setup(hass)
     # MowBite OS's reasons in words, read once
     await hass.async_add_executor_job(reasons.load_bundled)
+    # the card and the blueprint go with it: a change of Home Assistant's insides there leaves the mowers working
+    try:
+        await _async_card(hass)
+    except Exception:
+        _LOGGER.exception("The MowBite card couldn't be set up")
+    try:
+        await hass.async_add_executor_job(install_blueprint, Path(hass.config.path("blueprints", "automation")))
+    except Exception:
+        _LOGGER.exception("The notifications blueprint couldn't be put in place")
+    return True
+
+
+async def _async_card(hass: HomeAssistant) -> None:
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE.parent), False)])
     # a new version of the card has a new url, so browsers don't keep the old one
     version = await hass.async_add_executor_job(
@@ -97,8 +108,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     url = f"{CARD_PATH}?v={version}"
     add_extra_js_url(hass, url)
     await _async_card_resource(hass, url)
-    await hass.async_add_executor_job(install_blueprint, Path(hass.config.path("blueprints", "automation")))
-    return True
 
 
 def install_blueprint(folder: Path) -> None:
@@ -123,6 +132,10 @@ async def _async_card_resource(hass: HomeAssistant, url: str | None) -> None:
     was there and only renews in the background: the card would be missing there until it does. dashboards load
     their resources themselves, every time. only dashboards kept by Home Assistant, yaml ones list theirs themselves
     """
+    # imported here: a change of these insides of Home Assistant leaves the rest of the integration loading
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+    from homeassistant.components.lovelace.resources import ResourceStorageCollection
+
     data = hass.data.get(LOVELACE_DATA)
     if data is None or not isinstance(data.resources, ResourceStorageCollection):
         return
@@ -255,7 +268,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> 
     await Features(hass, entry.entry_id).async_remove()
     await Snooze(hass, entry.entry_id).async_remove()
     if not any(other.entry_id != entry.entry_id for other in hass.config_entries.async_entries(DOMAIN)):
-        await _async_card_resource(hass, None)
+        try:
+            await _async_card_resource(hass, None)
+        except Exception:
+            _LOGGER.exception("The MowBite card couldn't be taken from the dashboard resources")
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> bool:

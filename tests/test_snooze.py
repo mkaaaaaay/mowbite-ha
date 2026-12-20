@@ -16,6 +16,7 @@ from custom_components.mowbite.mower import Mower
 from custom_components.mowbite.snooze import next_morning
 
 from .conftest import send
+from .test_init import all_shown
 
 SWITCH = "switch.openmower_notifications"
 UNTIL = "sensor.openmower_notifications_paused_until"
@@ -63,12 +64,12 @@ async def test_a_problem_gets_through_a_snooze(hass: HomeAssistant, mower: Mower
     assert hass.states.get(EVENT).attributes["snoozed"] is True
     assert hass.states.get(EVENT).attributes["urgent"] is False
     _event(mower, "2")
-    await hass.async_block_till_done()
+    await all_shown(hass)
     assert hass.states.get(EVENT).attributes["severity"] == "error"
     assert hass.states.get(EVENT).attributes["snoozed"] is False
     # a theft alarm while the mower is only moved is a warning, it gets through too
     send(mower, "events/json", {"id": "3", "type": "ALARM", "state": "moved", "reason": "LIFTED", "severity": "warning"})
-    await hass.async_block_till_done()
+    await all_shown(hass)
     assert hass.states.get(EVENT).attributes["event_type"] == "alarm"
     assert hass.states.get(EVENT).attributes["snoozed"] is False
     assert hass.states.get(EVENT).attributes["urgent"] is True
