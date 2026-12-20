@@ -459,6 +459,33 @@ async def test_plan_asked_again(hass: HomeAssistant, entry: MockConfigEntry, no_
     assert hass.states.get("sensor.openmower_duration_for_all_areas").state == "60"
 
 
+async def test_the_area_being_mowed_is_asked_a_few_times_only(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, freezer: Any
+) -> None:
+    """A plan that never comes for the area being mowed: not asked again with each message of the mower for as long
+    as it mows, the planner works on the moving mower."""
+
+    def planner_plan(params: dict[str, Any]) -> dict[str, Any]:
+        if params["area_id"] == "front":
+            raise TimeoutError
+        return PLANNER_ANSWERS["planner.plan"](params)
+
+    def asked() -> int:
+        return sum(1 for method, params in rpc.calls if method == "planner.plan" and params["area_id"] == "front")
+
+    rpc = FakeRpc({**PLANNER_ANSWERS, "planner.plan": planner_plan})
+    mower = await setup_mower(hass, entry, rpc)
+    send(mower, "map/json", MAP)
+    send(mower, "events/json", {"type": "AREA", "area_id": "front", "area_name": "Front", "job_id": "j", "t": 2, "id": "a1"})
+    await hass.async_block_till_done()
+    for _ in range(180):
+        freezer.tick(timedelta(seconds=10))
+        send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING", "current_path": 1, "current_path_index": 100})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert asked() <= 1 + planning_module.RETRIES
+
+
 async def test_plan_asked_again_a_few_times(
     hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, freezer: Any
 ) -> None:
@@ -561,6 +588,89 @@ async def test_mow_leftovers(hass: HomeAssistant, entry: MockConfigEntry, no_con
             await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: button}, blocking=True)
         assert err.value.translation_key == "emergency_active"
         action.assert_not_awaited()
+
+
+DISARM = ("planner.leftovers", {"arm": False})
+
+
+@pytest.mark.parametrize(("interface", "taken_back"), [(None, False), (5, False), ("6", False), (6, True), (7, True)])
+async def test_leftovers_not_started_are_taken_back(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, interface: Any, taken_back: bool
+) -> None:
+    """Got ready but not started: a planner from interface 6 on takes them back, an older one isn't asked (it would
+    plan all leftovers anew), and one that doesn't say its interface counts as older."""
+    settings = {**SETTINGS, "interface": interface} if interface is not None else SETTINGS
+    rpc = FakeRpc({**PLANNER_ANSWERS, "planner.settings": settings})
+    mower = await setup_mower(hass, entry, rpc)
+    send(mower, "map/json", MAP)
+    await hass.async_block_till_done()
+    rpc.answers["planner.leftovers"] = lambda params: (
+        {**PLANNER_ANSWERS["planner.leftovers"], "areas": {}, "armed": 0}
+        if params.get("arm") is False
+        else (
+            send(mower, "robot_state/json", {**ROBOT_STATE, "emergency": 1}),
+            {**PLANNER_ANSWERS["planner.leftovers"], "armed": 2},
+        )[1]
+    )
+    with patch.object(mower, "async_action", AsyncMock()) as action, pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            "button", "press", {ATTR_ENTITY_ID: "button.openmower_mow_leftovers"}, blocking=True
+        )
+    assert err.value.translation_key == "emergency_active"
+    action.assert_not_awaited()
+    assert (DISARM in rpc.calls) is taken_back
+
+
+async def test_leftovers_lost_on_the_way(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The planner's answer lost: they may still get ready, so they're taken back, though never while a job runs
+    (it may be mowing them). Taking back failing or leaving some armed is only logged."""
+    rpc = FakeRpc({**PLANNER_ANSWERS, "planner.settings": {**SETTINGS, "interface": 6}})
+    mower = await setup_mower(hass, entry, rpc)
+    send(mower, "map/json", MAP)
+    await hass.async_block_till_done()
+    answer_off: list[Any] = [{"areas": {}, "armed": 0.0}]
+
+    def leftovers(params: dict[str, Any]) -> Any:
+        if params.get("arm") is False:
+            if isinstance(answer_off[0], Exception):
+                raise answer_off[0]
+            return answer_off[0]
+        raise TimeoutError
+
+    rpc.answers["planner.leftovers"] = leftovers
+    button = "button.openmower_mow_leftovers"
+
+    async def press() -> None:
+        rpc.calls.clear()
+        with patch.object(mower, "async_action", AsyncMock()) as action, pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: button}, blocking=True)
+        assert err.value.translation_key == "planner_failed"
+        action.assert_not_awaited()
+
+    await press()
+    assert DISARM in rpc.calls
+
+    # still armed after it: the planner didn't do what interface 6 says
+    answer_off[0] = {"areas": {}, "armed": 3.5}
+    await press()
+    assert DISARM in rpc.calls
+    assert "still armed" in caplog.text
+
+    # taking back fails: logged, the press still says the planner failed
+    answer_off[0] = RpcError("busy")
+    await press()
+    assert "couldn't take the leftovers back" in caplog.text
+
+    # a job runs meanwhile: it's never asked
+    answer_off[0] = {"areas": {}, "armed": 0.0}
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING"})
+    await hass.async_block_till_done()
+    rpc.calls.clear()
+    with pytest.raises(TimeoutError):
+        await entry.runtime_data.planning.async_mow_leftovers()
+    assert rpc.calls == [("planner.leftovers", {"arm": True})]
 
 
 def test_what_the_card_draws_is_numbers() -> None:

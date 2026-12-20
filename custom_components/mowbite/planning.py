@@ -46,6 +46,9 @@ LEFTOVERS_LINE = "MowBite Planner: area {area_id}, the leftovers"
 LEFTOVERS_BEFORE = 30
 # the log is looked at again this long after the area started, the line may come a moment after the event (seconds)
 LEFTOVERS_RECHECK = 10
+# the planner's interface (planner.settings' interface) from which planner.leftovers with arm false takes the leftovers
+# back; an older one would plan all of them anew instead
+LEFTOVERS_OFF_FROM = 6
 HISTORY_LIST = "events.history.list"
 # what MowBite OS says it is: its name, version and the level of its interface
 SYSTEM_INFO = "system.info"
@@ -224,6 +227,8 @@ class Planning:
         self.leftovers: dict[str, Any] | None = None
         self.drive: dict[str, Any] | None = None
         self.settings: dict[str, Any] | None = None
+        # the planner's interface as planner.settings says it, None where it doesn't
+        self.interface: int | None = None
         # the newest warning or error the mower had, as the event entity tells it
         self.problem: dict[str, Any] | None = None
         # goes up whenever something the card draws changed
@@ -432,9 +437,19 @@ class Planning:
             if self._ready:
                 self._ask(self._async_plans())
         # a job running from before Home Assistant came: the area it's on is known only from robot_state
+        # a few times like any other, the planner works on the moving mower
         area_id = self.area_id
-        if area_id and area_id not in self.plans and area_id not in self.refused and self._ready and self.plan_method:
+        if area_id and area_id not in self.plans and self._ready and self.plan_method and self._may_ask(area_id):
             self._ask(self._async_plan(area_id))
+
+    def _may_ask(self, area_id: str, counted: bool = True) -> bool:
+        """Whether the area's plan may be asked now: not twice at once, not again right after it didn't come, and
+        counted only a few times until the map or the next job"""
+        if area_id in self._asking or area_id in self.refused:
+            return False
+        if time.monotonic() - self._failed.get(area_id, -RETRY_PLAN) < RETRY_PLAN:
+            return False
+        return not counted or self._retries.get(area_id, 0) <= RETRIES
 
     @callback
     def _event(self, event: dict[str, Any]) -> None:
@@ -608,6 +623,8 @@ class Planning:
             return False
         mode = self.planner_mode
         self.settings = result["settings"]
+        interface = result.get("interface")
+        self.interface = interface if isinstance(interface, int) and not isinstance(interface, bool) else None
         if self.planner_mode != mode:
             # the plans came the other way
             self._forget_plans()
@@ -673,9 +690,7 @@ class Planning:
 
     async def _async_plan(self, area_id: str, told: bool = False) -> None:
         """told: the planner's settings were read just now."""
-        if area_id in self._asking or area_id in self.refused:
-            return
-        if time.monotonic() - self._failed.get(area_id, -RETRY_PLAN) < RETRY_PLAN:
+        if not self._may_ask(area_id, counted=False):
             return
         self._asking.add(area_id)
         try:
@@ -684,6 +699,7 @@ class Planning:
             self._asking.discard(area_id)
         if plan is None and refused is None:
             self._failed[area_id] = time.monotonic()
+            self._retries[area_id] = self._retries.get(area_id, 0) + 1
             self._retry(area_id)
             return
         self._failed.pop(area_id, None)
@@ -727,10 +743,8 @@ class Planning:
     def _retry(self, area_id: str) -> None:
         """Asks a plan that didn't come again after a while, a few times: the planner may have been planning every
         area ahead after its start, the next change of the map or the next job is too far off"""
-        tries = self._retries.get(area_id, 0)
-        if tries >= RETRIES or area_id in self._retrying:
+        if self._retries.get(area_id, 0) > RETRIES or area_id in self._retrying:
             return
-        self._retries[area_id] = tries + 1
 
         @callback
         def again(_now: Any) -> None:
@@ -816,12 +830,32 @@ class Planning:
     async def async_mow_leftovers(self) -> str | None:
         """Gets the leftovers ready and starts, or says why it didn't start (as Mower.refusal). Checked again once they
         are ready, the planner takes a while and an emergency stop may have come meanwhile; left ready without a start
-        they end by themselves after the planner's 15 min. Raises RpcError, CannotConnect or TimeoutError."""
-        await self.async_arm_leftovers()
+        they're taken back (_async_disarm_leftovers). Raises RpcError, CannotConnect or TimeoutError."""
+        try:
+            await self.async_arm_leftovers()
+        except TimeoutError:
+            # the answer was lost, the planner may still get them ready
+            await self._async_disarm_leftovers()
+            raise
         if refused := self._mower.refusal(ACTION_START):
+            await self._async_disarm_leftovers()
             return refused
         await self._mower.async_action(ACTION_START)
         return None
+
+    async def _async_disarm_leftovers(self) -> None:
+        """Takes the leftovers got ready back, so the next start mows everything. Only with a planner that can
+        (LEFTOVERS_OFF_FROM) and never while a job runs, it may be mowing them; a failure is only logged, they end by
+        themselves after the planner's 15 min then."""
+        if self.interface is None or self.interface < LEFTOVERS_OFF_FROM or self._busy:
+            return
+        try:
+            result = await self._mower.async_rpc(LEFTOVERS, {"arm": False})
+        except (RpcError, CannotConnect, TimeoutError, aiomqtt.MqttError) as err:
+            _LOGGER.warning("%s: couldn't take the leftovers back: %s", self._mower.host, err)
+            return
+        if not isinstance(result, dict) or result.get("armed") != 0:
+            _LOGGER.error("%s: leftovers still armed after taking them back: %s", self._mower.host, result)
 
     async def async_reset_angle(self) -> None:
         await self._mower.async_rpc(ANGLE_RESET, {})
