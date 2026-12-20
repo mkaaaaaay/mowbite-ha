@@ -24,6 +24,14 @@ const put = (text) => {
   return clean;
 };
 const foreign = () => [...host.querySelectorAll('*')].filter((el) => el.namespaceURI !== svgNS).map((el) => el.localName);
+// links that leave the picture: anything but #id in href or xlink:href, also set by animation
+const outside = () =>
+  [...host.querySelectorAll('*')].flatMap((el) =>
+    [...el.attributes]
+      .filter((a) => /^(xlink:)?href$/i.test(a.name) || (/^(to|from|values|by)$/i.test(a.name) && /href/i.test(el.getAttribute('attributeName') ?? '')))
+      .filter((a) => !a.value.trim().startsWith('#'))
+      .map((a) => el.localName + ' ' + a.name + '=' + a.value),
+  );
 for (const [name, text] of [
   ['comment in desc', \`<desc><!--><img src="x" onerror="\${HIT}"/>--></desc>\`],
   ['comment in title', \`<title><!--><img src="x" onerror="\${HIT}"/>--></title>\`],
@@ -39,13 +47,29 @@ for (const [name, text] of [
   ['handler', \`<path d="M0 0" onload="\${HIT}" onclick="\${HIT}"/>\`],
   ['link', \`<use href="javascript:\${HIT}"/><use xlink:href="data:image/svg+xml,x"/>\`],
   ['animated link', \`<use><animate attributeName="href" to="javascript:\${HIT}"/></use>\`],
+  ['data link', \`<use xlink:href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg'&gt;&lt;image href='x' onerror='\${HIT}'/&gt;&lt;/svg&gt;#a"/>\`],
+  ['web link', \`<use href="http://example.invalid/a.svg#a"/><image href="https://example.invalid/x.png"/>\`],
+  ['anchor', \`<a href="javascript:\${HIT}"><path d="M0 0"/></a>\`],
+  ['style', \`<style>@import url(http://example.invalid/x.css); path { fill: url(http://example.invalid/x#y) }</style>\`],
+  ['set link', \`<use><set attributeName="xlink:href" to="data:x"/><animate attributeName="href" values="#a;javascript:\${HIT}"/></use>\`],
+  ['split scheme', \`<use href="java&#10;script:\${HIT}"/>\`],
 ]) {
   const clean = put(text);
-  const left = foreign();
-  check('svg: ' + name, !left.length && !/<!|<\\?|onerror|onload|onclick|javascript:|script/i.test(clean), clean + ' ' + left);
+  const left = [...foreign(), ...outside()];
+  check('svg: ' + name, !left.length && !/<!|<\\?|onerror|onload|onclick|javascript:|script|<style|url\\(http/i.test(clean), clean + ' ' + left);
 }
 const kept = put('<g transform="rotate(5)"><path d="M0 0L1 1" fill="#fff"/><text x="1">A &amp; B</text><animateTransform attributeName="transform" type="rotate" from="0" to="9" dur="1s"/><!-- note --></g>');
 check('svg: what draws stays', host.querySelector('g > path') && host.querySelector('text')?.textContent === 'A & B' && host.querySelector('animateTransform') && !kept.includes('note'), kept);
+
+// the bundled pictures' output is cleaned like the mower's own: a value they took over from the map can't add a handler
+const bundled = new BundledArt();
+bundled.ops = Promise.resolve({
+  mower: () => ({fit: 1, side: false, upright: false, svg: \`<g transform="rotate(0)"><animate onbegin="\${HIT}"/></g><path d="M0 0" onload="\${HIT}"/>\`}),
+  areas: () => ({defs: \`<pattern id="p" patternTransform="rotate(0"><image href="x" onerror="\${HIT}"/></pattern>\`, things: {}, over: {}, fills: {a: 'x" onload="y'}, edges: {}}),
+});
+const bundledMower = await bundled.call('mower', 'k', {});
+const bundledAreas = await bundled.call('areas', {});
+check('bundled pictures: cleaned', !/onbegin|onload|onerror/.test(bundledMower.svg + bundledAreas.defs) && !bundledAreas.fills.a, bundledMower.svg + ' ' + bundledAreas.defs + ' ' + JSON.stringify(bundledAreas.fills));
 
 // what comes next to the svg
 const mower = cleanArt('mower', {key: evil, fit: evil, side: evil, upright: 1, svg: '<path d="M0 0"/>'});
@@ -220,6 +244,42 @@ live._press('ask_reset_emergency');
 live._confirmStopAt -= BUTTON_SETTLE;
 live._press('reset_emergency');
 check('emergency reset: asked and answered', actions() === 'reset_emergency', actions());
+
+// a map the card can't draw: the headline and the buttons go on
+const headline = () => live.shadowRoot.querySelector('.headline h2').textContent;
+const stopped = headline();
+live._map = new Proxy({}, {get: () => () => { throw new Error('odd map'); }});
+let threw = '';
+try {
+  second.callback({...told('MOWING'), map: {docking_stations: [{}]}});
+} catch (err) {
+  threw = err.message;
+}
+const mowingHead = headline();
+second.callback(told('MOWING', {emergency: 1}));
+check('map that fails: the headline still follows', !threw && mowingHead !== stopped && headline() !== mowingHead, [threw, stopped, mowingHead, headline()].join(' | '));
+live._map = null;
+
+// leftovers mowed: once the mower drives the result is gone, back in the dock it can look again
+live._leftovers = {found: {areas: []}, started: true};
+second.callback(told('IDLE'));
+const leftoversKept = !!live._leftovers.started;
+second.callback(told('MOWING'));
+second.callback(told('IDLE'));
+check('leftovers: gone once it drove', leftoversKept && !live._leftovers.found && !live._leftovers.started, JSON.stringify(live._leftovers));
+
+// the dashboard's requests stay with the mower it was made for, also one that goes out after another mower was picked
+const stub = () => new Proxy(() => new Promise(() => {}), {get: (_, key) => (key === 'then' ? undefined : stub())});
+let appTransport = null;
+const stubApp = new Proxy({}, {get: (_, key) => (key === 'setTransport' ? (t) => (appTransport = t) : key === 'then' ? undefined : stub())});
+const madeFor = new Dashboard(live, stubApp);
+madeFor.stop();
+live._config = {...live._config, entity: 'lawn_mower.b'};
+sent.length = 0;
+void appTransport.rpc('planner.leftovers', {});
+void appTransport.get('/cgi-bin/schedule');
+live._config = {...live._config, entity: 'lawn_mower.a'};
+check('dashboard: asks its own mower', sent.length === 2 && sent.every((m) => m.entity_id === 'lawn_mower.a'), JSON.stringify(sent));
 
 // another mower picked: the one before isn't shown anymore, also not what it still sends
 const before = link.subs.at(-1);

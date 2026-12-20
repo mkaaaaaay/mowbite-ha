@@ -447,15 +447,15 @@ async function gardenPut(key, value) {
   }
 }
 
-// what the browser kept of the mower's own pictures is cleaned again, a card from before may have kept it
-const keptArt = (art, op, value) => (value && art instanceof SandboxArt ? cleanArt(op, value) : value);
+// what the browser kept of the pictures is cleaned again, a card from before may have kept it
+const keptArt = (op, value) => (value ? cleanArt(op, value) : value);
 
 // the garden's areas for these pictures and this input: from memory, from the browser, or worked out and kept
 function gardenAreas(art, input) {
   const key = `areas:${art.id}:${hashText(JSON.stringify(input))}`;
   if (!gardenMemo.has(key)) {
     const work = gardenGet(key).then(async (kept) => {
-      if (kept) return keptArt(art, 'areas', kept);
+      if (kept) return keptArt('areas', kept);
       const areas = await art.call('areas', input);
       void gardenPut(key, areas);
       return areas;
@@ -481,10 +481,11 @@ class BundledArt {
       });
   }
 
+  // cleaned like the mower's own: what they take over from the map or the app's settings goes into their svg
   async call(op, ...args) {
     const ops = await this.ops;
     if (!ops) throw new Error('no pictures');
-    return ops[op](...args);
+    return cleanArt(op, await ops[op](...args));
   }
 }
 const bundledArt = new BundledArt();
@@ -1716,7 +1717,7 @@ class MowbiteMap {
       // the garden's life changes with the day and the weather: the last one kept right away on a new page, worked
       // out anew after it
       if (!this.gardenDrawn) {
-        const kept = keptArt(pictures, 'life', await gardenGet(`life:${key}`));
+        const kept = keptArt('life', await gardenGet(`life:${key}`));
         if (kept && current()) show(art, kept);
       }
       const lifeArt = await pictures.call('life', {...life, uid: GARDEN_UID}).catch(() => null);
@@ -2326,7 +2327,9 @@ class Dashboard {
     this.plan = null;
     this.asking = null;
     this.leftoverRun = null;
-    app.setTransport({rpc: (method, params, timeout) => card._rpc(method, params, timeout), get: (path) => card._get(path)});
+    // its mower's, also for what the app's code still asks after another mower was picked
+    const entity = card._config.entity;
+    app.setTransport({rpc: (method, params, timeout) => card._rpc(method, params, timeout, entity), get: (path) => card._get(path, entity)});
     app.setLanguage(card._lang);
     const every = (f, ms) => {
       f();
@@ -2882,28 +2885,44 @@ class MowbiteCard extends HTMLElement {
     this._data = data;
     if ('map' in data) {
       this._mapData = data.map;
-      this._map?.setMap(data.map);
+      this._drawing(() => this._map?.setMap(data.map));
     }
     if ('settings' in data) {
       this._settings = data.settings ?? {};
       this._applyLook();
-      this._map?.setIcons(this._settings.icons);
-      this._map?.setLook(this._look());
+      this._drawing(() => {
+        this._map?.setIcons(this._settings.icons);
+        this._map?.setLook(this._look());
+      });
     }
-    this._updateBody();
-    this._map?.setSpeed(this._speed);
+    this._drawing(() => {
+      this._updateBody();
+      this._map?.setSpeed(this._speed);
+    });
     if ('planning' in data) {
       this._planning = data.planning;
-      this._map?.setLeftovers(data.planning.leftovers);
-      this._map?.setTight(data.planning.tight);
+      this._drawing(() => {
+        this._map?.setLeftovers(data.planning.leftovers);
+        this._map?.setTight(data.planning.tight);
+      });
     }
     if (data.track) {
       // the whole track again after a reset, otherwise only the new points
       if (data.track.reset || !this._track) this._track = {reset: true, points: [...data.track.points]};
       else for (const point of data.track.points) this._track.points.push(point);
-      this._map?.setTrack(data.track);
+      this._drawing(() => this._map?.setTrack(data.track));
     }
     this._update();
+  }
+
+  // the map is drawn apart from the status: a drawing that fails on odd data leaves the headline and the buttons going
+  _drawing(draw) {
+    try {
+      draw();
+    } catch (err) {
+      if (!this._drawFailed) console.warn('MowBite card: the map could not be drawn', err);
+      this._drawFailed = true;
+    }
   }
 
   // the app's settings with the card's own map style (map_style: plain or garden, else as set in the app)
@@ -2949,9 +2968,9 @@ class MowbiteCard extends HTMLElement {
   }
 
   // the mower's rpc and the app's endpoints for the app's dashboard logic, read only (the integration checks it)
-  async _rpc(method, params, timeout) {
+  async _rpc(method, params, timeout, entity = this._config.entity) {
     try {
-      const answer = await this._hass.callWS({type: 'mowbite/rpc', entity_id: this._config.entity, method, params: params ?? {}});
+      const answer = await this._hass.callWS({type: 'mowbite/rpc', entity_id: entity, method, params: params ?? {}});
       return answer.result;
     } catch (err) {
       const code = String(err?.code ?? '');
@@ -2959,9 +2978,9 @@ class MowbiteCard extends HTMLElement {
     }
   }
 
-  async _get(path) {
+  async _get(path, entity = this._config.entity) {
     try {
-      return await this._hass.callWS({type: 'mowbite/app', entity_id: this._config.entity, path});
+      return await this._hass.callWS({type: 'mowbite/app', entity_id: entity, path});
     } catch {
       return {status: 502, body: ''};
     }
@@ -3466,6 +3485,8 @@ class MowbiteCard extends HTMLElement {
     const live = !!data.available && !this._linkLost;
     const current = state.current_state ?? '';
     const driving = DRIVING.has(current);
+    // what the last mow left is gone once the mower drives: mowed now, or a new mow leaves its own
+    if (driving && !this._leftovers?.busy && Object.keys(this._leftovers ?? {}).length) this._leftovers = {};
     const charger = !!state.is_charging || Number(sensors.om_v_charge) > DOCK_VOLTS;
     const docked = current === 'IDLE' && charger;
     // MowBite's own battery level while it has one (it stays put when the mower sets off), else OpenMower's
@@ -3490,17 +3511,23 @@ class MowbiteCard extends HTMLElement {
     const appeared = showMap && mapSection.hidden;
     mapSection.hidden = !showMap;
     $('.page').classList.toggle('withMap', showMap && this._config.status !== false);
-    const progress = dash?.progress(state, this._mapData) ?? null;
+    let progress = null;
+    this._drawing(() => {
+      progress = dash?.progress(state, this._mapData) ?? null;
+    });
     if (this._map) {
-      if (appeared) this._map.refresh();
       // it follows the mower while it drives, like the app
-      if (driving !== this._wasDriving) this._map.setFollow(driving);
+      const follow = driving !== this._wasDriving;
       this._wasDriving = driving;
-      this._map.setLight(this._config.blur === false);
-      const pose = data.position ?? state.pose;
-      this._map.setPose(pose && finite(pose.x, pose.y) ? {...pose, heading: finite(pose.heading) ? pose.heading : 0} : null, emergency);
-      this._map.setTodo(progress?.todo ?? null);
-      if (dash) this._map.setLife({...dash.life(this._look(), data.datum, driving), rain: !!state.rain_detected, driving});
+      this._drawing(() => {
+        if (appeared) this._map.refresh();
+        if (follow) this._map.setFollow(driving);
+        this._map.setLight(this._config.blur === false);
+        const pose = data.position ?? state.pose;
+        this._map.setPose(pose && finite(pose.x, pose.y) ? {...pose, heading: finite(pose.heading) ? pose.heading : 0} : null, emergency);
+        this._map.setTodo(progress?.todo ?? null);
+        if (dash) this._map.setLife({...dash.life(this._look(), data.datum, driving), rain: !!state.rain_detected, driving});
+      });
     }
 
     this._showCamera(live && current === 'MOWING' && this._config.camera !== false);
