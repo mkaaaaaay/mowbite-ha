@@ -8,6 +8,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiomqtt
@@ -17,7 +18,17 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.mowbite import mower as mower_module
-from custom_components.mowbite.mower import InvalidAuth, Mower, NoMower, async_probe, normalize_prefix
+from custom_components.mowbite.mower import (
+    CannotConnect,
+    InvalidAuth,
+    Mower,
+    NoMower,
+    NotHeld,
+    NotStopped,
+    RpcError,
+    async_probe,
+    normalize_prefix,
+)
 
 from .conftest import ACTIONS, ROBOT_STATE, send
 
@@ -466,6 +477,679 @@ async def test_probe_of_a_mower_with_its_login_on() -> None:
         await async_probe("host", 1883, "ha-abc", "secret", "")
     with patch.object(mower_module, "_client", return_value=client(status)), pytest.raises(NoMower):
         await async_probe("host", 1883, "ha-abc", "secret", "", timeout=0.05)
+
+
+PAUSE, HOME = "mower_logic:mowing/pause", "mower_logic:mowing/abort_mowing"
+ABORT_UNDOCKING, ABORT_DOCKING = "mower_logic:undocking/abort_undocking", "mower_logic:docking/abort_docking"
+
+
+class Stopped:
+    """A connected mower that goes on to the next of these states with each action it's sent."""
+
+    def __init__(self, *states: dict[str, Any]) -> None:
+        self.mower = Mower("host", 1883, None, None, "")
+        self.mower._connected = True
+        self.sent: list[str] = []
+        self._next = list(states)
+        self.mower.async_action = self._action
+        self.mower.async_rpc = self._rpc
+        self.show(self._next.pop(0))
+
+    def show(self, state: dict[str, Any]) -> None:
+        send(self.mower, "robot_state/json", {**ROBOT_STATE, **state})
+
+    async def _action(self, action_id: str) -> None:
+        self.sent.append(action_id)
+        if self._next:
+            asyncio.get_running_loop().call_soon(self.show, self._next.pop(0))
+
+    async def _rpc(self, method: str, params: Any = None, timeout: float = 0) -> None:
+        await self._action(method)
+
+
+def _in(current: str, doing: str = "", **more: Any) -> dict[str, Any]:
+    return {"current_state": current, "current_sub_state": doing, **more}
+
+
+@pytest.mark.parametrize(
+    ("asked", "states", "sent"),
+    [
+        (PAUSE, [_in("MOWING"), _in("PAUSED")], [PAUSE]),
+        (HOME, [_in("MOWING", "PLANNING"), _in("DOCKING")], [HOME]),
+        (HOME, [_in("PAUSED"), _in("DOCKING")], [HOME]),
+        (PAUSE, [_in("UNDOCKING"), _in("IDLE")], [ABORT_UNDOCKING]),
+        (HOME, [_in("UNDOCKING"), _in("IDLE")], [ABORT_UNDOCKING]),
+        # the abort got lost and it started to mow
+        (PAUSE, [_in("UNDOCKING"), _in("MOWING"), _in("PAUSED")], [ABORT_UNDOCKING, PAUSE]),
+        (HOME, [_in("UNDOCKING"), _in("MOWING"), _in("DOCKING")], [ABORT_UNDOCKING, HOME]),
+        # it set off right when it was stopped
+        (HOME, [_in("IDLE"), _in("UNDOCKING"), _in("IDLE")], [HOME, ABORT_UNDOCKING]),
+        (PAUSE, [_in("DOCKING"), _in("IDLE")], [ABORT_DOCKING]),
+        (HOME, [_in("DOCKING"), _in("DOCKING")], [HOME]),
+        (PAUSE, [_in("IDLE", "ALIGNING"), _in("IDLE")], [HOME]),
+        (HOME, [_in("IDLE", "ALIGNING"), _in("MOWING"), _in("DOCKING")], [HOME, HOME]),
+        (PAUSE, [_in("IDLE", "DANCING"), _in("IDLE")], [HOME]),
+        (PAUSE, [_in("IDLE", "CALIBRATING"), _in("IDLE")], ["calibration.abort"]),
+        (HOME, [_in("IDLE", "SETUP"), _in("IDLE")], ["setup.abort"]),
+        (PAUSE, [_in("MANUAL_MOWING", blade_running=1), _in("MANUAL_MOWING", blade_running=0)], [PAUSE]),
+    ],
+)
+async def test_stop_by_state(asked: str, states: list[dict[str, Any]], sent: list[str]) -> None:
+    stopped = Stopped(*states)
+    await stopped.mower.async_stop(asked)
+    assert stopped.sent == sent
+
+
+async def test_stop_on_a_docking_retry() -> None:
+    """Backing out of the dock to try again it's on its way home already, a pause still stops it there."""
+    stopped = Stopped(_in("DOCKING"), _in("UNDOCKING"), _in("IDLE"))
+    stopped.show(_in("UNDOCKING"))
+    assert stopped.mower.backing_out
+    await stopped.mower.async_stop(HOME)
+    assert stopped.sent == [HOME]
+    await stopped.mower.async_stop(PAUSE)
+    assert stopped.sent == [HOME, ABORT_UNDOCKING]
+
+
+async def test_docking_before_a_gap_is_no_retry() -> None:
+    stopped = Stopped(_in("DOCKING"), _in("IDLE"))
+    stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    stopped.show(_in("UNDOCKING"))
+    assert not stopped.mower.backing_out
+    await stopped.mower.async_stop(HOME)
+    assert stopped.sent == [ABORT_UNDOCKING]
+
+
+async def test_stop_without_a_fresh_state() -> None:
+    """It may do anything meanwhile: what stops it mowing and what stops it leaving, and again once it's known."""
+    stopped = Stopped(_in("MOWING"))
+    stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [HOME, ABORT_UNDOCKING]
+    stopped.show(_in("UNDOCKING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent[2:] == [ABORT_UNDOCKING]
+    stopped.show(_in("IDLE"))
+    await task
+
+
+async def test_stop_has_to_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    """OpenMower in automatic mode goes on from idle at once."""
+    monkeypatch.setattr(mower_module, "STOP_HOLDS", 0.05)
+    stopped = Stopped(_in("UNDOCKING"), _in("IDLE"))
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    assert not task.done()
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.06)
+    assert stopped.sent == [ABORT_UNDOCKING, HOME]
+    # held from now on, not since the idle before
+    stopped.show(_in("DOCKING"))
+    await asyncio.sleep(0.01)
+    assert not task.done()
+    await asyncio.sleep(0.05)
+    stopped.show(_in("DOCKING"))
+    await task
+
+
+async def test_stop_goes_on_after_the_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mower_module, "STOP_ANSWER", 0.01)
+    stopped = Stopped(_in("UNDOCKING"))
+    with pytest.raises(NotStopped):
+        await stopped.mower.async_stop(PAUSE)
+    # the same state sends nothing again, another one does
+    stopped.show(_in("UNDOCKING"))
+    await asyncio.sleep(0)
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [ABORT_UNDOCKING, PAUSE]
+    stopped.show(_in("PAUSED"))
+    await asyncio.sleep(0.01)
+    assert stopped.mower._stopping is None
+
+
+async def test_stop_given_up(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(mower_module, "STOP_WATCH", 0.05)
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.02)
+    stopped = Stopped(_in("AREA_RECORDING"))
+    with pytest.raises(NotStopped):
+        await stopped.mower.async_stop(HOME)
+    assert "doesn't show that it stopped" in caplog.text
+    assert stopped.sent[:2] == [HOME, HOME]
+
+
+async def test_a_lost_stop_goes_out_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.02)
+    stopped = Stopped(_in("MOWING"))
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    async with asyncio.timeout(5):
+        while len(stopped.sent) < 2:
+            await asyncio.sleep(0.01)
+    assert set(stopped.sent) == {PAUSE}
+    stopped.show(_in("PAUSED"))
+    await task
+    # not once whoever asked heard that it didn't stop
+    monkeypatch.setattr(mower_module, "STOP_ANSWER", 0.03)
+    stopped.show(_in("MOWING"))
+    stopped.sent.clear()
+    with pytest.raises(NotStopped):
+        await stopped.mower.async_stop(PAUSE)
+    sent = len(stopped.sent)
+    await asyncio.sleep(0.05)
+    assert len(stopped.sent) == sent
+    stopped.mower.close()
+    await asyncio.sleep(0)
+
+
+async def test_a_stop_that_couldnt_be_sent_again() -> None:
+    """The first one went out, the mower then starts to mow and the next one fails: it's tried with the next state."""
+    stopped = Stopped(_in("UNDOCKING"))
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    send_it = stopped.mower.async_action
+    stopped.mower.async_action = AsyncMock(side_effect=aiomqtt.MqttError("timed out"))
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    stopped.mower.async_action = send_it
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [ABORT_UNDOCKING, PAUSE]
+    stopped.show(_in("PAUSED"))
+    await task
+
+
+async def test_a_stop_goes_out_again_over_a_new_connection() -> None:
+    stopped = Stopped(_in("MOWING"))
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    stopped.mower._client = MagicMock()
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [PAUSE, PAUSE]
+    stopped.show(_in("PAUSED"))
+    await task
+
+
+async def test_a_second_stop_takes_over() -> None:
+    """The first one doesn't count as done, both hear how the second one ends, and only that one is watched."""
+    stopped = Stopped(_in("MOWING"))
+    first = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    second = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    assert not first.done() and stopped.mower._stopping is not None
+    stopped.show(_in("UNDOCKING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [HOME, PAUSE, ABORT_UNDOCKING]
+    stopped.show(_in("IDLE"))
+    await asyncio.gather(first, second)
+
+
+async def test_a_pause_lets_a_later_way_home_be() -> None:
+    stopped = Stopped(_in("MOWING"))
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("DOCKING"))
+    await task
+    assert stopped.sent == [PAUSE]
+
+
+async def test_a_short_idle_after_docking_is_no_retry() -> None:
+    """OpenMower's robot_state misses it, its STATE event doesn't: the mower leaves to mow again."""
+    stopped = Stopped(_in("DOCKING"), _in("IDLE"))
+    send(stopped.mower, "events/json", {"id": "1", "type": "STATE", "state": "IDLE"})
+    send(stopped.mower, "events/json", {"id": "2", "type": "STATE", "state": "UNDOCKING"})
+    stopped.show(_in("UNDOCKING"))
+    assert not stopped.mower.backing_out
+    await stopped.mower.async_stop(HOME)
+    assert stopped.sent == [ABORT_UNDOCKING]
+
+
+async def test_backing_out_that_ends_in_mowing() -> None:
+    stopped = Stopped(_in("DOCKING"), _in("UNDOCKING"))
+    stopped.show(_in("UNDOCKING"))
+    await stopped.mower.async_stop(HOME)
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [HOME, HOME]
+    stopped.show(_in("DOCKING"))
+    await asyncio.sleep(0.01)
+    assert stopped.mower._stopping is None
+
+
+async def test_a_stop_ends_when_it_goes_quiet_leaving_the_dock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Back after a longer gap it may mow because someone wants it to."""
+    monkeypatch.setattr(mower_module, "STOP_ANSWER", 0.05)
+    monkeypatch.setattr(mower_module, "STOP_WATCH", 0.05)
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.01)
+    monkeypatch.setattr(mower_module, "FRESH_FOR_MOVING", 0.02)
+    stopped = Stopped(_in("UNDOCKING"))
+    with pytest.raises(NotStopped):
+        await stopped.mower.async_stop(HOME)
+    async with asyncio.timeout(5):
+        while stopped.mower._stopping is not None:
+            await asyncio.sleep(0.01)
+    sent = len(stopped.sent)
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert len(stopped.sent) == sent
+
+
+async def test_a_stop_is_watched_as_long_as_it_leaves_the_dock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mower_module, "STOP_WATCH", 0.05)
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.01)
+    stopped = Stopped(_in("UNDOCKING"))
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.15)
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent[-1] == HOME
+    stopped.show(_in("DOCKING"))
+    await task
+
+
+async def test_a_gap_while_backing_out_doesnt_strand_it() -> None:
+    stopped = Stopped(_in("DOCKING"))
+    stopped.show(_in("UNDOCKING"))
+    stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [HOME]
+    stopped.show(_in("DOCKING"))
+    await task
+
+
+async def test_a_second_stop_that_cant_be_sent_keeps_the_first() -> None:
+    stopped = Stopped(_in("UNDOCKING"))
+    first = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    send_it = stopped.mower.async_action
+    stopped.mower.async_action = AsyncMock(side_effect=aiomqtt.MqttError("timed out"))
+    second = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    assert not first.done() and not second.done()
+    stopped.mower.async_action = send_it
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [ABORT_UNDOCKING, HOME]
+    stopped.show(_in("DOCKING"))
+    await asyncio.gather(first, second)
+
+
+async def test_a_pause_on_the_way_home_only_ends_that_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mower_module, "STOP_HOLDS", 0.05)
+    stopped = Stopped(_in("DOCKING"), _in("IDLE"))
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    # sent home again right after
+    stopped.show(_in("DOCKING"))
+    await asyncio.sleep(0.06)
+    stopped.show(_in("DOCKING"))
+    await task
+    assert stopped.sent == [ABORT_DOCKING]
+
+
+async def test_a_stop_ends_with_the_entry() -> None:
+    stopped = Stopped(_in("MOWING"))
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    stopped.mower.close()
+    with pytest.raises(CannotConnect):
+        await task
+
+
+async def test_stop_outlives_who_asked() -> None:
+    stopped = Stopped(_in("UNDOCKING"))
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    await asyncio.sleep(0)
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [ABORT_UNDOCKING, HOME]
+    stopped.mower.close()
+    await asyncio.sleep(0)
+
+
+async def test_a_start_ends_the_stop() -> None:
+    mower = Mower("host", 1883, None, None, "")
+    mower._connected, mower._client = True, AsyncMock()
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "UNDOCKING"})
+    task = asyncio.create_task(mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    await mower.async_action("mower_logic:idle/start_mowing")
+    with pytest.raises(NotStopped):
+        await task
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING"})
+    await asyncio.sleep(0.01)
+    sent = [call.args for call in mower._client.publish.await_args_list]
+    assert sent == [("action", ABORT_UNDOCKING), ("action", "mower_logic:idle/start_mowing")]
+
+
+SET_PAUSE = {"/mower_logic/manual_pause_mowing": True}
+
+
+class Pausing(Stopped):
+    """One with OpenMower 1.5.0 or newer: it takes its own pause, as often as answers says what to answer."""
+
+    def __init__(self, *states: dict[str, Any], answers: list[Any] | None = None) -> None:
+        super().__init__(*states)
+        self.mower.takes_pause = True
+        self.answers = answers
+
+    async def _rpc(self, method: str, params: Any = None, timeout: float = 0) -> Any:
+        assert (method, params) == ("params.set", {"params": SET_PAUSE})
+        self.sent.append(method)
+        answer = SET_PAUSE if self.answers is None else self.answers.pop(0) if self.answers else TimeoutError()
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+async def _until_done(mower: Mower) -> None:
+    async with asyncio.timeout(5):
+        while mower._stopping is not None:
+            await asyncio.sleep(0.01)
+
+
+@pytest.mark.parametrize("asked", [PAUSE, HOME])
+@pytest.mark.parametrize("mode", [None, 1, 2])
+async def test_a_stopped_undocking_sets_the_pause(asked: str, mode: int | None) -> None:
+    """In its automatic mode OpenMower would set off again from idle."""
+    stopped = Pausing(_in("UNDOCKING"), _in("IDLE"))
+    if mode is not None:
+        send(stopped.mower, "params/json", {"/mower_logic/automatic_mode": mode})
+    task = asyncio.create_task(stopped.mower.async_stop(asked))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("IDLE"))
+    await task
+    assert stopped.sent == [ABORT_UNDOCKING, "params.set"]
+    assert stopped.mower._stopping is None and stopped.mower._pausing is None
+
+
+async def test_no_pause_in_manual_mode_or_when_it_cant() -> None:
+    stopped = Pausing(_in("UNDOCKING"), _in("IDLE"))
+    send(stopped.mower, "params/json", {"/mower_logic/automatic_mode": 0})
+    await stopped.mower.async_stop(HOME)
+    assert stopped.sent == [ABORT_UNDOCKING]
+    # older, or MowBite OS
+    stopped = Stopped(_in("UNDOCKING"), _in("IDLE"))
+    await stopped.mower.async_stop(HOME)
+    assert stopped.sent == [ABORT_UNDOCKING]
+
+
+@pytest.mark.parametrize("current", ["MOWING", "DOCKING"])
+async def test_no_pause_while_it_mows_or_docks(current: str) -> None:
+    """OpenMower would go home on it instead of pausing."""
+    stopped = Pausing(_in(current), _in("PAUSED" if current == "MOWING" else "IDLE"))
+    await stopped.mower.async_stop(PAUSE)
+    assert "params.set" not in stopped.sent
+
+
+async def test_the_pause_waits_for_a_fresh_state() -> None:
+    """Unheard it may mow and would go home: only once it shows that it stands."""
+    stopped = Pausing(_in("MOWING"))
+    stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [PAUSE, ABORT_UNDOCKING]
+    stopped.show(_in("IDLE", is_charging=0))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [PAUSE, ABORT_UNDOCKING, "params.set"]
+    stopped.show(_in("IDLE", is_charging=0))
+    await task
+
+
+@pytest.mark.parametrize("lost", [TimeoutError(), CannotConnect(), RpcError("no"), aiomqtt.MqttError("gone"), {}, {"/mower_logic/manual_pause_mowing": False}])
+async def test_a_pause_that_got_lost_is_set_again(monkeypatch: pytest.MonkeyPatch, lost: Any) -> None:
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.02)
+    stopped = Pausing(_in("UNDOCKING"), _in("IDLE"), answers=[lost, SET_PAUSE])
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    assert not task.done()
+    await asyncio.sleep(0.03)
+    stopped.show(_in("IDLE"))
+    await task
+    assert stopped.sent == [ABORT_UNDOCKING, "params.set", "params.set"]
+
+
+async def test_a_pause_that_cant_be_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whoever asked hears it, and the stop goes out again when it sets off."""
+    monkeypatch.setattr(mower_module, "STOP_ANSWER", 0.03)
+    stopped = Pausing(_in("UNDOCKING"), _in("IDLE"), answers=[])
+    with pytest.raises(NotHeld):
+        await stopped.mower.async_stop(HOME)
+    assert stopped.sent == [ABORT_UNDOCKING, "params.set"]
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent[2:] == [HOME]
+    stopped.show(_in("DOCKING"))
+    await _until_done(stopped.mower)
+    assert stopped.mower._pausing is None
+
+
+async def test_a_pause_is_given_up(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(mower_module, "STOP_WATCH", 0.03)
+    stopped = Pausing(_in("UNDOCKING"), _in("IDLE"), answers=[])
+    monkeypatch.setattr(mower_module, "STOP_ANSWER", 0.03)
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.05)
+    stopped.show(_in("IDLE"))
+    with pytest.raises(NotHeld):
+        await task
+    await _until_done(stopped.mower)
+    assert "doesn't take its pause" in caplog.text and stopped.mower._pausing is None
+
+
+async def test_a_second_stop_still_sets_the_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.02)
+    stopped = Pausing(_in("UNDOCKING"), _in("IDLE"), answers=[TimeoutError(), SET_PAUSE])
+    first = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    second = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.04)
+    stopped.show(_in("IDLE"))
+    await asyncio.gather(first, second)
+    assert stopped.sent.count("params.set") == 2
+
+
+async def test_a_start_ends_the_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set after the start it would send the mower home again."""
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.02)
+    mower = Mower("host", 1883, None, None, "")
+    mower._connected, mower._client, mower.takes_pause = True, AsyncMock(), True
+    mower.async_rpc = AsyncMock(side_effect=TimeoutError)
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "UNDOCKING"})
+    task = asyncio.create_task(mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    send(mower, "robot_state/json", ROBOT_STATE)
+    await mower.async_action("mower_logic:idle/start_mowing")
+    with pytest.raises(NotStopped):
+        await task
+    asked = mower.async_rpc.await_count
+    await asyncio.sleep(0.05)
+    assert mower.async_rpc.await_count == asked > 0
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+async def test_a_lost_pause_isnt_set_again_once_it_may_mow(monkeypatch: pytest.MonkeyPatch, quiet: bool) -> None:
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.02)
+    stopped = Pausing(_in("UNDOCKING"), answers=[])
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    if quiet:
+        stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    else:
+        stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.07)
+    assert stopped.sent.count("params.set") == 1
+    stopped.show(_in("PAUSED"))
+    await task
+
+
+async def test_no_word_of_having_stopped_from_an_old_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mower_module, "STOP_ANSWER", 0.03)
+    stopped = Pausing(_in("IDLE"))
+    stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    with pytest.raises(NotStopped) as err:
+        await stopped.mower.async_stop(HOME)
+    assert err.type is NotStopped
+    stopped.mower.close()
+
+
+async def test_no_pause_for_one_that_stood_in_its_dock() -> None:
+    """Sent home after a gap it just goes on charging, its automatic mode stays as it is."""
+    stopped = Pausing(_in("IDLE", is_charging=1))
+    stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("IDLE", is_charging=1))
+    await task
+    assert stopped.sent == [HOME, ABORT_UNDOCKING]
+    # one seen leaving gets it, also with the contacts still on
+    stopped = Pausing(_in("UNDOCKING"), _in("IDLE", is_charging=1), answers=[TimeoutError(), SET_PAUSE])
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    assert stopped.mower._pause_due and not task.done()
+    stopped.mower.close()
+    with pytest.raises(CannotConnect):
+        await task
+
+
+@pytest.mark.parametrize("before", [True, False])
+async def test_the_pause_of_one_seen_leaving_outlives_a_gap(monkeypatch: pytest.MonkeyPatch, before: bool) -> None:
+    """Also with the contacts still on: the stop went out before the gap, or in it."""
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.02)
+    stopped = Pausing(_in("UNDOCKING", is_charging=1), answers=[TimeoutError(), SET_PAUSE] if before else None)
+    if not before:
+        stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    if before:
+        stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+        await asyncio.sleep(0.04)
+        assert stopped.sent[-2:] == [HOME, ABORT_UNDOCKING]
+    for _ in range(3):
+        stopped.show(_in("IDLE", is_charging=1))
+        await asyncio.sleep(0.01)
+    await task
+    assert stopped.sent[-1] == "params.set"
+
+
+async def test_the_pause_after_an_abort_that_may_have_gone_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mower_module, "STOP_HOLDS", 0.03)
+    stopped = Pausing(_in("IDLE"))
+    stopped.mower.async_action = AsyncMock(side_effect=[None, aiomqtt.MqttError("timed out")])
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("UNDOCKING"))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("IDLE"))
+    await asyncio.sleep(0.04)
+    stopped.show(_in("IDLE"))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("IDLE"))
+    await task
+    assert stopped.sent == ["params.set"]
+
+
+async def test_out_of_the_dock_after_a_long_gap_is_no_retry() -> None:
+    stopped = Stopped(_in("DOCKING"))
+    stopped.show(_in("UNDOCKING"))
+    stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    stopped.show(_in("UNDOCKING"))
+    assert stopped.mower.backing_out
+    # waiting for its GPS fix in between still is one, aborted it would stand on the lawn
+    stopped.mower._state_at -= mower_module.STALE_AFTER + 1
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("UNDOCKING"))
+    await task
+    assert stopped.sent == [HOME] and stopped.mower.backing_out
+    stopped.mower.close()
+    stopped.sent.clear()
+    stopped.mower._state_at -= mower_module.HOMEWARD_FOR + 1
+    stopped.show(_in("UNDOCKING"))
+    assert not stopped.mower.backing_out
+    stopped._next.append(_in("IDLE"))
+    await stopped.mower.async_stop(HOME)
+    assert stopped.sent == [ABORT_UNDOCKING]
+
+
+async def test_go_home_after_a_long_gap_stops_leaving_too() -> None:
+    stopped = Stopped(_in("DOCKING"))
+    stopped.mower._state_at -= mower_module.HOMEWARD_FOR + 1
+    task = asyncio.create_task(stopped.mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [HOME, ABORT_UNDOCKING]
+    stopped.show(_in("DOCKING"))
+    await task
+
+
+async def test_a_pause_after_a_gap_ends_the_way_home() -> None:
+    stopped = Stopped(_in("MOWING"))
+    stopped.mower._state_at -= mower_module.FRESH_FOR_MOVING + 1
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("DOCKING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent[-1] == ABORT_DOCKING and not task.done()
+    stopped.show(_in("IDLE"))
+    await task
+
+
+async def test_a_start_on_its_way_lets_a_later_stop_be() -> None:
+    mower = Mower("host", 1883, None, None, "")
+    mower._connected, mower._client = True, AsyncMock()
+    gate = asyncio.Event()
+    sent: list[str] = []
+
+    async def publish(_topic: str, payload: str) -> None:
+        sent.append(payload)
+        if payload == mower_module.ACTION_START:
+            await gate.wait()
+
+    mower._client.publish = publish
+    send(mower, "robot_state/json", ROBOT_STATE)
+    start = asyncio.create_task(mower.async_action(mower_module.ACTION_START))
+    await asyncio.sleep(0.01)
+    stop = asyncio.create_task(mower.async_stop(HOME))
+    await asyncio.sleep(0.01)
+    gate.set()
+    await start
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "UNDOCKING"})
+    await asyncio.sleep(0.01)
+    assert sent == [mower_module.ACTION_START, HOME, ABORT_UNDOCKING]
+    send(mower, "robot_state/json", ROBOT_STATE)
+    await stop
+
+
+def test_the_pause_while_leaving_is_no_way_home() -> None:
+    """OpenMower says so twice a second until it stopped, the mower stays where it is."""
+    mower = _mower()
+    told: list[dict[str, Any]] = []
+    mower.add_event_listener(told.append)
+    paused = {"type": "DOCKING", "reason": "Manual pause"}
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "UNDOCKING"})
+    send(mower, "events/json", {"id": "1", "type": "STATE", "state": "UNDOCKING"})
+    send(mower, "events/json", {"id": "2", **paused})
+    send(mower, "events/json", {"id": "3", "type": "DOCKING", "reason": "Rain detected"})
+    assert [event["id"] for event in told] == ["1", "3"]
+    # mowing by now, robot_state comes a moment later
+    send(mower, "events/json", {"id": "4", "type": "STATE", "state": "MOWING"})
+    send(mower, "events/json", {"id": "5", **paused})
+    assert told[-1]["id"] == "5"
+
+
+async def test_stop_without_connection() -> None:
+    mower = Mower("host", 1883, None, None, "")
+    with pytest.raises(CannotConnect):
+        await mower.async_stop(PAUSE)
+    mower._connected, mower._client = True, AsyncMock()
+    mower._client.publish.side_effect = aiomqtt.MqttError("gone")
+    with pytest.raises(CannotConnect):
+        await mower.async_stop(PAUSE)
 
 
 def test_refusal() -> None:

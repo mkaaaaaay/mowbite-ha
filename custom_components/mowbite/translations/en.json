@@ -149,6 +149,7 @@
               "heading_home": "Heading home",
               "job_complete": "All areas done",
               "job_reset": "Job dropped",
+              "kernel_fell_back": "Kernel went back",
               "mow_motor_spinup_failed": "Mow motor didn't start",
               "mowing_refused": "Mowing not started",
               "navigation_error": "Navigation error",
@@ -323,6 +324,9 @@
         "state_attributes": {
           "areas": {
             "name": "Areas"
+          },
+          "mowed_percent": {
+            "name": "Mowed (%)"
           }
         }
       },
@@ -391,7 +395,9 @@
           "undocking": "Leaving the dock",
           "driving": "Driving",
           "calibrating": "Calibration drive",
-          "setup": "Setup drive"
+          "setup": "Setup drive",
+          "aligning": "Finding its heading",
+          "planning": "The planner is working out the lanes"
         }
       },
       "tightest_place": {
@@ -486,6 +492,15 @@
   "exceptions": {
     "action_unavailable": {
       "message": "The mower doesn't take that right now."
+    },
+    "stopped_meanwhile": {
+      "message": "Not started, the mower was stopped meanwhile."
+    },
+    "not_stopped": {
+      "message": "The mower doesn't show that it stopped. Look after it."
+    },
+    "not_held": {
+      "message": "The mower stopped, but OpenMower's own pause couldn't be set. It may set off again by itself. Look after it."
     },
     "not_connected": {
       "message": "Not connected to the mower."

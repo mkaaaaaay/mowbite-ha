@@ -11,6 +11,8 @@ const ACTION_IDS = {
   reset_job: 'mower_logic:idle/reset_job',
   skip_path: 'mower_logic:mowing/skip_path',
 };
+// where the mower only stops and stays: the integration sends what stops it there for a pause
+const STOPS = new Set(['UNDOCKING', 'DOCKING']);
 
 // paused counts too, the mower is standing somewhere on the lawn then. recording drives with gps as well
 const DRIVING = new Set(['MOWING', 'PAUSED', 'DOCKING', 'UNDOCKING', 'AREA_RECORDING']);
@@ -87,6 +89,7 @@ const DE = {
   'Right drive controller': 'Fahrregler rechts',
   Start: 'Start',
   Pause: 'Pause',
+  Stop: 'Stopp',
   'Go home': 'Nach Hause',
   // soft hyphens: a narrow button breaks them where German does, not anywhere (not every browser hyphenates German)
   'Skip area': 'Über­springen',
@@ -98,6 +101,10 @@ const DE = {
   'Reset it': 'Zurücksetzen',
   'The emergency stop is on, reset it first.': 'Der Notaus ist aktiv, erst zurücksetzen.',
   "The mower doesn't take that right now.": 'Das nimmt der Mäher gerade nicht an.',
+  'Not started, the mower was stopped meanwhile.': 'Nicht gestartet, der Mäher wurde inzwischen angehalten.',
+  "The mower doesn't show that it stopped. Look after it.": 'Der Mäher zeigt nicht, dass er angehalten hat. Sieh nach ihm.',
+  "The mower stopped, but OpenMower's own pause couldn't be set. It may set off again by itself. Look after it.":
+    'Der Mäher hat angehalten, aber die Pause von OpenMower ließ sich nicht setzen. Er kann von selbst wieder losfahren. Sieh nach ihm.',
   'Not connected to the mower.': 'Keine Verbindung zum Mäher.',
   'Resetting the emergency stop from here is switched off.': 'Das Zurücksetzen des Notaus von hier ist ausgeschaltet.',
   "MowBite OS on the mower and this integration don't fit each other, update the integration.":
@@ -105,6 +112,8 @@ const DE = {
   Driving: 'Fährt',
   'Calibration drive': 'Kalibrierfahrt',
   'Setup drive': 'Einrichtungsfahrt',
+  'Finding its heading': 'Sucht die Ausrichtung',
+  'The planner is working out the lanes': 'Der Planer berechnet die Bahnen',
   'waiting for the mower…': 'warte auf den Mäher…',
   'connecting…': 'verbinde…',
   'Drop the interrupted job': 'Unterbrochenen Job verwerfen',
@@ -726,12 +735,17 @@ function isPin(a) {
 const ACTION_ERRORS = {
   emergency_active: 'The emergency stop is on, reset it first.',
   action_unavailable: "The mower doesn't take that right now.",
+  stopped_meanwhile: 'Not started, the mower was stopped meanwhile.',
+  not_stopped: "The mower doesn't show that it stopped. Look after it.",
+  not_held: "The mower stopped, but OpenMower's own pause couldn't be set. It may set off again by itself. Look after it.",
   not_connected: 'Not connected to the mower.',
   reset_disabled: 'Resetting the emergency stop from here is switched off.',
   api_mismatch: "MowBite OS on the mower and this integration don't fit each other, update the integration.",
 };
 // what MowBite OS drives for while its state is IDLE (robot_state's current_sub_state)
-const IDLE_DRIVES = {DRIVING: 'Driving', CALIBRATING: 'Calibration drive', SETUP: 'Setup drive'};
+const IDLE_DRIVES = {DRIVING: 'Driving', CALIBRATING: 'Calibration drive', SETUP: 'Setup drive', ALIGNING: 'Finding its heading'};
+// a state the card has no words for
+const readable = (state) => String(state ?? '').toLowerCase().replace(/_/g, ' ');
 // volts on the charging contacts above which the mower counts as in the dock, the mower's own rule (as lawn_mower.py)
 const DOCK_VOLTS = 5;
 // half the mower's length, m, when the app draws it at its real size
@@ -2597,7 +2611,7 @@ class MowbiteCard extends HTMLElement {
     this._confirmStopAt = 0;
     this._confirmStopTimer = null;
     // whether the pause button continues, and since when (Date.now())
-    this._pauseContinues = undefined;
+    this._pauseMeans = undefined;
     this._pauseChangedAt = 0;
     // the subscription whose messages are shown, the connection to Home Assistant and whether it's gone
     this._sub = null;
@@ -2670,7 +2684,7 @@ class MowbiteCard extends HTMLElement {
       this._stopSkip();
       this._confirmReset = false;
       this._askStop(false);
-      this._pauseContinues = undefined;
+      this._pauseMeans = undefined;
       this._leftovers = {};
       this._pose = null;
       this._data = null;
@@ -3313,14 +3327,15 @@ class MowbiteCard extends HTMLElement {
     if (state.current_state === 'AREA_RECORDING')
       return {title: charger ? this._t('Recording mode, in the dock') : this._t('Recording an area'), tone: 'live'};
     // idle and driving all the same (to a place, a calibration, a step of the setup): not docked and not waiting
-    const drive = state.current_state === 'IDLE' ? IDLE_DRIVES[state.current_sub_state] : null;
-    if (drive) return {title: this._t(drive), tone: 'live'};
+    const doing = state.current_state === 'IDLE' ? state.current_sub_state : null;
+    if (doing) return {title: IDLE_DRIVES[doing] ? this._t(IDLE_DRIVES[doing]) : readable(doing), tone: 'live'};
     if (docked)
       return chargeState === 'Done'
         ? {title: this._t('Charged, in the dock'), tone: 'good'}
         : {title: this._t('Charging in the dock'), tone: 'good'};
     switch (state.current_state) {
       case 'MOWING':
+        if (state.current_sub_state === 'PLANNING') return {title: this._t('The planner is working out the lanes'), tone: 'live'};
         return {title: area ? this._t('Mowing {area}', {area}) : this._t('Mowing'), tone: 'live'};
       case 'DOCKING':
         return {title: this._t('Heading home'), tone: 'live'};
@@ -3331,7 +3346,7 @@ class MowbiteCard extends HTMLElement {
       case 'IDLE':
         return {title: this._t('Waiting on the lawn'), tone: 'warn'};
       default:
-        return {title: String(state.current_state ?? '').toLowerCase().replace(/_/g, ' '), tone: 'neutral'};
+        return {title: readable(state.current_state), tone: 'neutral'};
     }
   }
 
@@ -3488,7 +3503,7 @@ class MowbiteCard extends HTMLElement {
     // what the last mow left is gone once the mower drives: mowed now, or a new mow leaves its own
     if (driving && !this._leftovers?.busy && Object.keys(this._leftovers ?? {}).length) this._leftovers = {};
     const charger = !!state.is_charging || Number(sensors.om_v_charge) > DOCK_VOLTS;
-    const docked = current === 'IDLE' && charger;
+    const docked = current === 'IDLE' && !state.current_sub_state && charger;
     // MowBite's own battery level while it has one (it stays put when the mower sets off), else OpenMower's
     const battery = data.battery_level ?? Math.round((state.battery_percentage ?? 0) * 100);
     const chargeState = sensors.om_charge_state;
@@ -3616,18 +3631,26 @@ class MowbiteCard extends HTMLElement {
     button('cancel_reset_emergency').textContent = this._t('Cancel');
     this._button(button('start'), {icon: 'play', label: this._t('Start'), disabled: off('start')});
     const paused = current === 'PAUSED' && this._has('continue');
-    if (paused !== this._pauseContinues) {
+    // stopping goes out whatever the action list says
+    const stoppable = live && !emergency && (current === 'MOWING' || current === 'PAUSED');
+    // MowBite OS has nothing that ends a drive to a place
+    const stops = STOPS.has(current) || (current === 'IDLE' && !!state.current_sub_state && state.current_sub_state !== 'DRIVING');
+    // on its way home by now, a tap still meant for the pause would leave it on the lawn
+    const means = paused ? 'continue' : current === 'DOCKING' ? 'stop' : 'pause';
+    if (means !== this._pauseMeans) {
       // the first state of a mower changes nothing a tap could have been meant for
-      if (this._pauseContinues !== undefined) this._pauseChangedAt = Date.now();
-      this._pauseContinues = paused;
+      if (this._pauseMeans !== undefined) this._pauseChangedAt = Date.now();
+      this._pauseMeans = means;
     }
     this._button(
       button('pause'),
       paused
         ? {icon: 'play', label: this._t('Continue'), disabled: off('continue')}
-        : {icon: 'pause', label: this._t('Pause'), disabled: off('pause')},
+        : stops
+          ? {icon: 'pause', label: this._t('Stop'), disabled: !live || emergency}
+          : {icon: 'pause', label: this._t('Pause'), disabled: off('pause') && !stoppable},
     );
-    this._button(button('home'), {icon: 'home', label: this._t('Go home'), disabled: off('home')});
+    this._button(button('home'), {icon: 'home', label: this._t('Go home'), disabled: off('home') && !stoppable});
     const undo = (name) => (this._skip?.name === name ? this._t('Undo ({n} s)', {n: this._skip.left}) : null);
     this._button(button('skip'), {icon: 'skip', label: undo('skip_area') ?? this._t('Skip area'), disabled: off('skip_area')});
     const skipPath = button('skip_path');

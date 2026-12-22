@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -22,6 +23,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_restore_cache_with_extra_data,
 )
 
+from custom_components.mowbite import mower as mower_module
 from custom_components.mowbite.event import SAME_TIME
 from custom_components.mowbite.mower import STALE_AFTER, Mower
 
@@ -125,6 +127,11 @@ def _enable(mower: Mower, *action_ids: str) -> None:
     send(mower, "actions/json", [{**a, "enabled": int(a["action_id"] in action_ids)} for a in ACTIONS])
 
 
+def _becomes(mower: Mower, current: str) -> Callable[[str], None]:
+    """What the mower does with an action: robot_state shows that state."""
+    return lambda _: send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": current})
+
+
 async def test_start_pause_dock(hass: HomeAssistant, mower: Mower) -> None:
     with patch.object(mower, "async_action", AsyncMock()) as action:
         await _call(hass, "start_mowing")
@@ -133,6 +140,7 @@ async def test_start_pause_dock(hass: HomeAssistant, mower: Mower) -> None:
         _enable(mower, "mower_logic:mowing/pause", "mower_logic:mowing/abort_mowing")
         send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING"})
         action.reset_mock()
+        action.side_effect = _becomes(mower, "PAUSED")
         await _call(hass, "pause")
         action.assert_awaited_once_with("mower_logic:mowing/pause")
 
@@ -143,6 +151,7 @@ async def test_start_pause_dock(hass: HomeAssistant, mower: Mower) -> None:
         action.assert_awaited_once_with("mower_logic:mowing/continue")
 
         action.reset_mock()
+        action.side_effect = _becomes(mower, "DOCKING")
         await _call(hass, "dock")
         action.assert_awaited_once_with("mower_logic:mowing/abort_mowing")
 
@@ -155,8 +164,43 @@ async def test_action_the_mower_doesnt_take(hass: HomeAssistant, mower: Mower) -
             await _call(hass, "start_mowing")
         assert err.value.translation_key == "action_unavailable"
         action.assert_not_awaited()
+        action.side_effect = _becomes(mower, "IDLE")
         await _call(hass, "pause")
         action.assert_awaited_once_with("mower_logic:mowing/pause")
+
+
+@pytest.mark.parametrize("service", ["pause", "dock"])
+async def test_stop_while_it_leaves_the_dock(hass: HomeAssistant, mower: Mower, service: str) -> None:
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "UNDOCKING"})
+    with patch.object(mower, "async_action", AsyncMock(side_effect=_becomes(mower, "IDLE"))) as action:
+        await _call(hass, service)
+        action.assert_awaited_once_with("mower_logic:undocking/abort_undocking")
+
+
+async def test_stop_the_mower_doesnt_follow(hass: HomeAssistant, mower: Mower) -> None:
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "UNDOCKING"})
+    with (
+        patch.object(mower, "async_action", AsyncMock()),
+        patch.object(mower_module, "STOP_ANSWER", 0.01),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await _call(hass, "dock")
+    assert err.value.translation_key == "not_stopped"
+
+
+async def test_a_stop_without_the_pause(hass: HomeAssistant, mower: Mower) -> None:
+    """OpenMower stopped but doesn't take its own pause: the action says that it may set off again."""
+    mower.takes_pause = True
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "UNDOCKING"})
+    with (
+        patch.object(mower, "async_action", AsyncMock(side_effect=_becomes(mower, "IDLE"))),
+        patch.object(mower, "async_rpc", AsyncMock(side_effect=TimeoutError)),
+        patch.object(mower_module, "STOP_ANSWER", 0.05),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await _call(hass, "dock")
+    assert err.value.translation_key == "not_held"
+    mower.close()
 
 
 async def test_no_start_with_the_emergency_stop_on(hass: HomeAssistant, mower: Mower) -> None:
@@ -173,6 +217,7 @@ async def test_no_start_with_the_emergency_stop_on(hass: HomeAssistant, mower: M
         assert err.value.translation_key == "emergency_active"
         action.assert_not_awaited()
         # home is still taken
+        action.side_effect = _becomes(mower, "DOCKING")
         await _call(hass, "dock")
         action.assert_awaited_once_with("mower_logic:mowing/abort_mowing")
 

@@ -23,7 +23,9 @@ from .mower import (
     ACTION_SKIP_AREA,
     ACTION_SKIP_PATH,
     ACTION_START,
+    STOPPING,
     CannotConnect,
+    NotStopped,
     RpcError,
     finite_number,
 )
@@ -67,7 +69,13 @@ REFUSED = {
     "not_connected": "Not connected to the mower",
     "action_unavailable": "The mower doesn't take that right now",
     "emergency_active": "The emergency stop is on, reset it first",
+    "stopped_meanwhile": "Not started, the mower was stopped meanwhile",
     "api_mismatch": "MowBite OS on the mower and this integration don't fit each other",
+}
+# why a stop failed, by its exception's key
+NOT_STOPPED = {
+    "not_stopped": "The mower doesn't show that it stopped",
+    "not_held": "The mower stopped, but OpenMower's own pause couldn't be set",
 }
 RPC_TIMEOUT = 30
 # a plan the planner has to work out anew takes longer, the app gives it as long
@@ -291,10 +299,15 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
             if refused:
                 connection.send_error(msg["id"], refused, REFUSED[refused])
                 return
+        elif action_id in STOPPING:
+            await data.mower.async_stop(action_id)
         else:
             await data.mower.async_action(action_id)
     except CannotConnect:
         connection.send_error(msg["id"], "not_connected", "Not connected to the mower")
+        return
+    except NotStopped as err:
+        connection.send_error(msg["id"], err.key, NOT_STOPPED[err.key])
         return
     connection.send_result(msg["id"])
 

@@ -40,7 +40,7 @@ from .planning import DRIVE, HISTORY, KEY_PLANNING, LEFTOVERS, PLAN, PLANNER_PLA
 
 PARALLEL_UPDATES = 0
 
-STATES = ["idle", "mowing", "docking", "undocking", "paused", "area_recording", *IDLE_DRIVES]
+STATES = ["idle", "mowing", "docking", "undocking", "paused", "area_recording", "planning", *IDLE_DRIVES]
 
 # whether MowBite OS' obstacle detection sees (os_obstacle_sight): ok, off with the detection switched off, else why not,
 # status_missing while the logic gets no status from it
@@ -69,7 +69,11 @@ def _percent(key: str) -> Callable[[Mower], Any]:
 
 
 def _state(mower: Mower) -> str | None:
+    if mower.waits_for_plan:
+        return "planning"
     state = mower.idle_drive or str((mower.state or {}).get("current_state", "")).lower()
+    if state == "idle" and not mower.idle:
+        return None
     return state if state in STATES else None
 
 
@@ -294,6 +298,7 @@ def _leftover_areas(data: MowbiteData) -> dict[str, Any]:
     names = _area_names(data)
     leftovers = data.planning.leftovers or {"areas": {}}
     areas: dict[str, float] = {}
+    mowed: dict[str, float] = {}
     for area_id, area in leftovers["areas"].items():
         name = names.get(area_id) or area_id
         # two areas can have the same name
@@ -301,7 +306,9 @@ def _leftover_areas(data: MowbiteData) -> dict[str, Any]:
         while unique in areas:
             unique, n = f"{name} {n}", n + 1
         areas[unique] = round(area["left_m2"], 1)
-    return {"areas": areas}
+        if area["mowed_pct"] is not None:
+            mowed[unique] = area["mowed_pct"]
+    return {"areas": areas, "mowed_percent": mowed} if mowed else {"areas": areas}
 
 
 def _not_planned(data: MowbiteData) -> dict[str, Any]:

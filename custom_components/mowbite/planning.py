@@ -24,7 +24,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, OS_API_BREAK
 from .events import SEVERITY_ERROR, SEVERITY_WARNING, Texts, interpret
 from .features import EVENTS, MAP, RPC, Features
-from .mower import ACTION_START, CannotConnect, Mower, RpcError, finite_number, finite_numbers
+from .mower import ACTION_START, RPC_SET_PARAMS, CannotConnect, Mower, RpcError, finite_number, finite_numbers
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,6 +49,8 @@ LEFTOVERS_RECHECK = 10
 # the planner's interface (planner.settings' interface) from which planner.leftovers with arm false takes the leftovers
 # back; an older one would plan all of them anew instead
 LEFTOVERS_OFF_FROM = 6
+# and from this one on planner.leftovers says how much of each area was mowed (mowed_pct)
+MOWED_PCT_FROM = 8
 HISTORY_LIST = "events.history.list"
 # what MowBite OS says it is: its name, version and the level of its interface
 SYSTEM_INFO = "system.info"
@@ -198,6 +200,8 @@ class Planning:
         self._entry = entry
         self._mower = mower
         self._features = features
+        # what it offered before Home Assistant started counts until it says so again
+        mower.takes_pause = features.has(RPC + RPC_SET_PARAMS) and not features.has(RPC + SYSTEM_INFO)
         # the methods rpc.methods listed, None until the mower answered
         self.methods: set[str] | None = None
         # the methods and the planner's settings are known
@@ -536,6 +540,7 @@ class Planning:
                 return
             self.methods = {m for m in methods if isinstance(m, str)}
             self._features.add(RPC + method for method in self.methods)
+            self._mower.takes_pause = self.has(RPC_SET_PARAMS) and not self.has(SYSTEM_INFO)
             if not await self._async_system():
                 return
             # which way plans are asked depends on the planner's settings, nothing is planned before they came
@@ -787,12 +792,14 @@ class Planning:
         if self.has(LEFTOVERS):
             result = await self._rpc(LEFTOVERS, {})
             if isinstance(result, dict) and isinstance(result.get("areas"), dict):
+                says_mowed = self.interface is not None and self.interface >= MOWED_PCT_FROM
                 self.leftovers = {
                     "file": result.get("file"),
                     "armed": result.get("armed") or 0,
                     "areas": {
                         area_id: {
                             "left_m2": finite_number(area.get("left_m2")) or 0.0,
+                            "mowed_pct": finite_number(area.get("mowed_pct")) if says_mowed else None,
                             "paths": _leftover_paths(area.get("paths")),
                             "message": area.get("message"),
                         }
@@ -830,14 +837,16 @@ class Planning:
     async def async_mow_leftovers(self) -> str | None:
         """Gets the leftovers ready and starts, or says why it didn't start (as Mower.refusal). Checked again once they
         are ready, the planner takes a while and an emergency stop may have come meanwhile; left ready without a start
-        they're taken back (_async_disarm_leftovers). Raises RpcError, CannotConnect or TimeoutError."""
+        they're taken back (_async_disarm_leftovers), also when the mower was stopped meanwhile. Raises RpcError, CannotConnect or TimeoutError."""
+        stops = self._mower.stops
         try:
             await self.async_arm_leftovers()
         except TimeoutError:
             # the answer was lost, the planner may still get them ready
             await self._async_disarm_leftovers()
             raise
-        if refused := self._mower.refusal(ACTION_START):
+        refused = "stopped_meanwhile" if self._mower.stops != stops else self._mower.refusal(ACTION_START)
+        if refused:
             await self._async_disarm_leftovers()
             return refused
         await self._mower.async_action(ACTION_START)

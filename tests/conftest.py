@@ -13,6 +13,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.mowbite import mower as mower_module
 from custom_components.mowbite.const import CONF_PREFIX, DOMAIN
 from custom_components.mowbite.mower import Mower
 
@@ -46,6 +47,12 @@ ACTIONS = [
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Let Home Assistant load the integration from custom_components."""
+
+
+@pytest.fixture(autouse=True)
+def stop_counts_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One robot_state is enough for a stop, the tests don't wait for it to hold."""
+    monkeypatch.setattr(mower_module, "STOP_HOLDS", 0)
 
 
 @pytest.fixture

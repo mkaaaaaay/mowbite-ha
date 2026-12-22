@@ -12,8 +12,9 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator, WebSocketGenerator
 
+from custom_components.mowbite import mower as mower_module
 from custom_components.mowbite.app import VERSION_EVERY
-from custom_components.mowbite.mower import Mower
+from custom_components.mowbite.mower import Mower, NotHeld
 
 from .conftest import ROBOT_STATE, send
 
@@ -95,11 +96,22 @@ async def test_actions(hass: HomeAssistant, hass_ws_client: WebSocketGenerator, 
         assert (await client.receive_json())["success"]
         action.assert_awaited_once_with("mower_logic:idle/start_mowing")
 
-        # stopping goes out also when the mower doesn't offer it right now, it drops one it doesn't take
+        # stopping goes out also when the mower doesn't offer it right now, and is done once the mower stopped
         action.reset_mock()
+        action.side_effect = lambda _: send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "PAUSED"})
+        send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING"})
         await client.send_json_auto_id({"type": "mowbite/action", "entity_id": MOWER, "action": "pause"})
         assert (await client.receive_json())["success"]
         action.assert_awaited_once_with("mower_logic:mowing/pause")
+        # one it doesn't take is told
+        action.side_effect = None
+        send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING"})
+        with patch.object(mower_module, "STOP_ANSWER", 0.01):
+            await client.send_json_auto_id({"type": "mowbite/action", "entity_id": MOWER, "action": "home"})
+            assert (await client.receive_json())["error"]["code"] == "not_stopped"
+        with patch.object(mower, "async_stop", AsyncMock(side_effect=NotHeld)):
+            await client.send_json_auto_id({"type": "mowbite/action", "entity_id": MOWER, "action": "home"})
+            assert (await client.receive_json())["error"]["code"] == "not_held"
 
         # resetting the emergency stop is a choice: only with the button for it switched on
         action.reset_mock()

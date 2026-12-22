@@ -133,6 +133,7 @@ A mower that runs [MowBite OS](https://github.com/mkaaaaaay/mowbite-os), new in 
 | **Schedule and maintenance** | They are the mower's own there. The integration reads and changes them over the mower's rpc, the MowBite address is not needed for them. |
 | **Why it stopped** | An emergency stop names its reasons (stop button, lifted, bumper and more). Events tell why mowing did not start, why it paused and that the position jumped, in the words the MowBite app uses. |
 | **Driving while idle** | A drive to a place, a calibration or a setup step is neither docked nor idle. The mower's state is unknown then, the state sensor and the card say what it drives for. |
+| **Planning** | While a job stands and waits for the plan of its area, the state sensor and the card say so (MowBite OS api 116). The mower itself still shows as mowing, it goes on by itself. |
 | **Skipped areas** | An area the planner can't plan is told as skipped, with why. |
 | **Cameras** | New in 0.8.0: a camera entity for each camera of the mower, with its live picture in Home Assistant's camera view and picture cards. A camera that gives MJPEG comes through Home Assistant, also away from home, the mower itself is not reached from outside. Everyone watching in Home Assistant shares one stream from the mower, which gives at most two at once, the MowBite app counts too. A still on a dashboard is the newest picture while someone watches, otherwise one is taken at most every 10 s. New in 0.8.2: a camera that only gives WebRTC, like the Tron's stereo camera, plays it in Home Assistant's camera view, as smooth as in the app. Its picture goes from the mower straight to the browser, so it only shows where the browser reaches the mower (at home or through a VPN), each viewer takes one of the mower's places, and it has no still. Home Assistant only connects to the address the mower gives when it's the mower's own IPv4 in its network, and follows no redirect. |
 | **Last obstacle** | New in 0.8.0, on mowers with an obstacle sensor: the photo of the obstacle seen last, with what it was and what the mower did. Off at first, it can show people in the garden. |
@@ -158,7 +159,17 @@ off for the winter. None of them shows that your mower can't do.
   ready without a start are taken back, so the next start mows everything (a planner that tells its interface, 6
   or later; with an older one they end after 15 minutes). They and the
   emergency reset go out only with a state of the mower from the last 5 seconds, and on MowBite OS only once it told
-  the level of its interface since connecting. Pause and go home always go out while connected.
+  the level of its interface since connecting.
+- **Pause and go home** always go out while connected, as what stops the mower in the state it's in. While it leaves
+  the dock both stop it where it is, it doesn't drive back in by itself; so does a pause on its way home, and both
+  while MowBite OS drives for something else (finding its heading, a calibration, a setup step). The action is done
+  once the mower shows that it stopped or heads home, after 2 to 3 seconds. If it doesn't within 15 seconds, the action
+  fails, so an automation can tell you, and should it then start to mow within 90 seconds, the stop goes out again.
+  OpenMower's undocking with a perimeter wire can't be stopped, it's stopped once it mows.
+  In OpenMower's automatic mode, and in the semi-automatic one with a job begun, the mower would set off again by
+  itself once it's ready. From OpenMower 1.5.0 on, a stop while it leaves the dock therefore also sets OpenMower's own
+  pause (`manual_pause_mowing`), the next start takes it off again. If it can't be set, the action fails. An older
+  OpenMower does set off again after such a stop, and so does any after a pause on its way home.
 - **Sensors**: battery, state, GPS quality and accuracy, battery voltage and mow motor temperature. Off by default:
   charge voltage and current, motor controller temperatures, mow motor current and speed.
 - **Binary sensors**: emergency stop, charging, rain and whether the GPS has a fix.
@@ -182,7 +193,8 @@ off for the winter. None of them shows that your mower can't do.
 
 - Skip the rest of a path and drop an interrupted job (newer OpenMower).
 - With the [MowBite Planner](https://github.com/mkaaaaaay/mowbite-planner) on the mower: the time left for the area
-  and the whole job, how long mowing all areas takes, the area left uncut after a job with a button to mow just that,
+  and the whole job, how long mowing all areas takes, the area left uncut after a job (with a planner of
+  interface 8 or later also how much of each area was mowed, in %) with a button to mow just that,
   and the place where the mower came closest to an edge.
 - The planning settings (fill pattern, outline loops, mow the leftovers by itself and more), changed only while the
   mower is idle.
@@ -221,8 +233,8 @@ mobile data at 80 % of the limit or used up, docking lined up again, the dock se
 a look, and the mower going back to OpenMower. From MowBite OS api 105 also: a piece of a path left out (the position
 lost there again and again, or by you) and mowed later at the end of the area, all areas done and job dropped with
 the pieces left unmowed, from api 107 someone talking over the mower's speaker and stopping, from api 111 waiting
-until the sensor behind the mower sees before backing up on a strip, and not charging on the dock or charging only
-slowly (api 112).
+until the sensor behind the mower sees before backing up on a strip, not charging on the dock or charging only slowly
+(api 112), and from api 115 a kernel update that went back to the kernel from before.
 
 An emergency stop is told once it has lasted 10 seconds, like MowBite's own notifications do it, also one that is on
 when Home Assistant starts. A navigation error is told only when the mower doesn't head home right after it
@@ -320,7 +332,7 @@ you want to hear about. Every message has buttons to snooze for an hour or until
 emergency stop, docking failed, a theft alarm) still come then. A switch pauses all of them as long as you like.
 Errors and a theft alarm come through as time-sensitive on iOS and with high priority on Android. A blueprint you
 have from before doesn't know the newer events (the theft alarm from 0.8.7, the ones of MowBite OS api 101 to 112
-from 0.8.8): import it again over the old one.
+from 0.8.8, the kernel update from 0.8.9): import it again over the old one.
 
 ## How it works
 

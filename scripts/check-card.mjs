@@ -231,6 +231,20 @@ live._pauseChangedAt -= BUTTON_SETTLE;
 live._press('pause');
 check('pause: a tap right after the change doesn\\'t continue', actions() === 'pause,continue', actions());
 
+// leaving the dock or driving for something else the pause button stops it, going home isn't offered there
+const pauseSays = () => live.shadowRoot.querySelector('[data-button="pause"]').textContent.trim();
+const quiet = (current, more) => ({...told(current, more), actions: {}});
+for (const [current, doing] of [['UNDOCKING', ''], ['DOCKING', ''], ['IDLE', 'ALIGNING'], ['IDLE', 'DANCING']]) {
+  second.callback(quiet(current, {current_sub_state: doing, is_charging: 1}));
+  live._pauseChangedAt = 0;
+  sent.length = 0;
+  live._press('pause');
+  const head = live.shadowRoot.querySelector('.headline h2').textContent;
+  check('stop: ' + current + ' ' + doing, !pauseOff() && /stop/i.test(pauseSays()) && actions() === 'pause' && !/dock$/.test(doing && head), [pauseSays(), head, actions()].join(' | '));
+}
+second.callback(quiet('IDLE', {is_charging: 1}));
+check('stop: nothing to stop in the dock', pauseOff() && /pause/i.test(pauseSays()), pauseSays());
+
 // resetting the emergency stop: asked twice, the question open for a while only
 second.callback(told('IDLE', {emergency: 1}));
 sent.length = 0;

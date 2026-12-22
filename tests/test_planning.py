@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 from datetime import timedelta
@@ -250,6 +251,23 @@ async def setup_mower(hass: HomeAssistant, entry: MockConfigEntry, rpc: FakeRpc)
     send(mower, "robot_state/json", ROBOT_STATE)
     await hass.async_block_till_done()
     return mower
+
+
+@pytest.mark.parametrize(
+    ("more", "takes"), [([], False), (["params.set"], True), (["params.set", "system.info"], False)]
+)
+async def test_which_mower_takes_the_pause(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, more: list[str], takes: bool
+) -> None:
+    """OpenMower with params.set, not MowBite OS: that has no automatic mode."""
+    mower = await setup_mower(hass, entry, FakeRpc({"rpc.methods": ["rpc.methods", *more]}))
+    assert mower.takes_pause is takes
+    # Home Assistant started anew and the mower hasn't said it again yet
+    with patch.object(Mower, "async_rpc", AsyncMock(side_effect=TimeoutError)):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.runtime_data.mower is not mower
+        assert entry.runtime_data.mower.takes_pause is takes
 
 
 async def test_nothing_without_the_planner(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
@@ -593,6 +611,27 @@ async def test_mow_leftovers(hass: HomeAssistant, entry: MockConfigEntry, no_con
 DISARM = ("planner.leftovers", {"arm": False})
 
 
+@pytest.mark.parametrize(
+    ("interface", "mowed"), [(None, None), (7, None), (8, {"front": 97.3, "back": 100.0}), (9, {"front": 97.3, "back": 100.0})]
+)
+async def test_mowed_percent(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, interface: int | None, mowed: dict[str, float] | None
+) -> None:
+    """As the planner says it, only from the interface on that has it."""
+    settings = {**SETTINGS, "interface": interface} if interface is not None else SETTINGS
+    found = PLANNER_ANSWERS["planner.leftovers"]
+    areas = {
+        "front": {**found["areas"]["front"], "mowed_pct": 97.3},
+        "back": {**found["areas"]["back"], "mowed_pct": 100.0},
+    }
+    await setup_mower(
+        hass,
+        entry,
+        FakeRpc({**PLANNER_ANSWERS, "planner.settings": settings, "planner.leftovers": {**found, "areas": areas}}),
+    )
+    assert hass.states.get("sensor.openmower_left_uncut").attributes.get("mowed_percent") == mowed
+
+
 @pytest.mark.parametrize(("interface", "taken_back"), [(None, False), (5, False), ("6", False), (6, True), (7, True)])
 async def test_leftovers_not_started_are_taken_back(
     hass: HomeAssistant, entry: MockConfigEntry, no_connection: None, interface: Any, taken_back: bool
@@ -619,6 +658,35 @@ async def test_leftovers_not_started_are_taken_back(
     assert err.value.translation_key == "emergency_active"
     action.assert_not_awaited()
     assert (DISARM in rpc.calls) is taken_back
+
+
+async def test_leftovers_after_a_stop_meanwhile(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None
+) -> None:
+    """Stopped while the planner gets the leftovers ready: no start, they're taken back."""
+    rpc = FakeRpc({**PLANNER_ANSWERS, "planner.settings": {**SETTINGS, "interface": 6}})
+    mower = await setup_mower(hass, entry, rpc)
+
+    stopping: list[asyncio.Task[None]] = []
+
+    def leftovers(params: dict[str, Any]) -> Any:
+        if params.get("arm"):
+            # the count goes up as soon as the stop is asked for
+            stopping.append(asyncio.Task(mower.async_stop("mower_logic:mowing/pause"), loop=hass.loop, eager_start=True))
+        return {**PLANNER_ANSWERS["planner.leftovers"], "armed": 2 if params.get("arm") else 0}
+
+    rpc.answers["planner.leftovers"] = leftovers
+    with patch.object(mower, "async_action", AsyncMock()) as action:
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call(
+                "button", "press", {ATTR_ENTITY_ID: "button.openmower_mow_leftovers"}, blocking=True
+            )
+        assert err.value.translation_key == "stopped_meanwhile"
+        await asyncio.sleep(0.01)
+        send(mower, "robot_state/json", ROBOT_STATE)
+        await stopping[0]
+    assert [call.args for call in action.await_args_list] == [("mower_logic:mowing/pause",)]
+    assert DISARM in rpc.calls
 
 
 async def test_leftovers_lost_on_the_way(

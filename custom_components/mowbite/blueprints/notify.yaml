@@ -78,6 +78,8 @@ blueprint:
               value: charging_lost
             - label: Charging only slowly, battery cold or deeply discharged (MowBite OS)
               value: charging_slow
+            - label: Kernel update went back to the kernel from before (MowBite OS)
+              value: kernel_fell_back
             - label: Piece of a path left out, the position lost there again and again or by you (MowBite OS)
               value: piece_left_out
             - label: Piece left out mowed later (MowBite OS)

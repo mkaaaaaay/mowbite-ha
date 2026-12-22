@@ -114,6 +114,7 @@ async def test_another_level_of_the_interface(hass: HomeAssistant, entry: MockCo
         assert mower.refusal("mower_logic:mowing/continue") == "api_mismatch"
         assert mower.refusal("mower_logic/reset_emergency") == "api_mismatch"
         action.assert_not_awaited()
+        action.side_effect = lambda _: send(mower, "robot_state/json", ROBOT_STATE)
         for service, sent in (("pause", "mower_logic:mowing/pause"), ("dock", "mower_logic:mowing/abort_mowing")):
             await hass.services.async_call("lawn_mower", service, {ATTR_ENTITY_ID: MOWER}, blocking=True)
             assert action.await_args.args == (sent,)
@@ -207,7 +208,7 @@ async def test_system_info_asked_again(
     assert planning.os
 
 
-@pytest.mark.parametrize(("doing", "shown"), [("DRIVING", "driving"), ("CALIBRATING", "calibrating"), ("SETUP", "setup")])
+@pytest.mark.parametrize(("doing", "shown"), [("DRIVING", "driving"), ("CALIBRATING", "calibrating"), ("SETUP", "setup"), ("ALIGNING", "aligning")])
 async def test_driving_while_idle(hass: HomeAssistant, mower: Mower, doing: str, shown: str) -> None:
     """MowBite OS drives to a place, for a calibration or a setup step with its state IDLE: that's neither docked
     nor standing on the lawn."""
@@ -227,6 +228,32 @@ async def test_driving_while_idle(hass: HomeAssistant, mower: Mower, doing: str,
     send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "DOCKING", "current_sub_state": doing})
     await hass.async_block_till_done()
     assert hass.states.get(MOWER).state == "returning"
+
+
+async def test_waiting_for_the_plan(hass: HomeAssistant, mower: Mower) -> None:
+    """The job stands until its area is planned: the state says so, the mower still mows for Home Assistant."""
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING", "current_sub_state": "PLANNING"})
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.openmower_state").state == "planning"
+    assert hass.states.get(MOWER).state == "mowing"
+
+
+def test_kernel_fell_back() -> None:
+    event = {"type": "KERNEL_FELL_BACK", "severity": "warning", "reason": "SHA_MISMATCH", "release": "6.12.1"}
+    kind, attributes = interpret(event, "IDLE", Texts("de", Reasons()))
+    assert kind == "kernel_fell_back" and attributes["severity"] == "warning"
+    assert attributes["message"].startswith("Kernel zurückgesetzt: ")
+    assert attributes["release"] == "6.12.1"
+    # without the app's words
+    assert interpret(event, "IDLE", Texts("en"))[1]["message"].startswith("Kernel went back")
+
+
+async def test_idle_doing_something_unknown_is_not_docked(hass: HomeAssistant, mower: Mower) -> None:
+    assert hass.states.get(MOWER).state == "docked"
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_sub_state": "DANCING"})
+    await hass.async_block_till_done()
+    assert hass.states.get(MOWER).state == "unknown"
+    assert hass.states.get("sensor.openmower_state").state == "unknown"
 
 
 def test_an_area_skipped_because_it_cant_be_planned() -> None:

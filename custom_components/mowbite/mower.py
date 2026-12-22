@@ -10,6 +10,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Callable
+from contextlib import suppress
 from typing import Any
 
 import aiomqtt
@@ -41,6 +42,9 @@ ACTION_START = "mower_logic:idle/start_mowing"
 ACTION_PAUSE = "mower_logic:mowing/pause"
 ACTION_CONTINUE = "mower_logic:mowing/continue"
 ACTION_HOME = "mower_logic:mowing/abort_mowing"
+# both stop the mower where it is
+ACTION_ABORT_UNDOCKING = "mower_logic:undocking/abort_undocking"
+ACTION_ABORT_DOCKING = "mower_logic:docking/abort_docking"
 ACTION_SKIP_AREA = "mower_logic:mowing/skip_area"
 ACTION_RESET_EMERGENCY = "mower_logic/reset_emergency"
 # drops an interrupted job, only there while idle with one (needs an OpenMower that has it)
@@ -55,12 +59,35 @@ MOVING = frozenset({ACTION_START, ACTION_CONTINUE})
 # sets it moving and what releases it. it also needs a fresh robot_state
 HELD_ON_MISFIT = MOVING | {ACTION_RESET_EMERGENCY}
 # stopping goes out whenever there's a connection, also when the action list doesn't offer it (empty after a restart
-# of the mower's monitoring, or old): one the mower doesn't take is dropped there
+# of the mower's monitoring, or old): one the mower doesn't take is dropped there. sent with async_stop, the mower
+# takes these two only while it mows
 STOPPING = frozenset({ACTION_PAUSE, ACTION_HOME})
 
 # what MowBite OS drives for while its state is IDLE (robot_state's current_sub_state, there in capitals): to a place,
-# a calibration drive, a step of its setup
-IDLE_DRIVES = ("driving", "calibrating", "setup")
+# a calibration drive, a step of its setup, straight ahead to find its heading
+IDLE_DRIVES = ("driving", "calibrating", "setup", "aligning")
+# the calls that end those of them no action ends
+STOP_CALLS = {"CALIBRATING": "calibration.abort", "SETUP": "setup.abort"}
+STOP_CALL_TIMEOUT = 5
+# OpenMower's own pause: with it the mower doesn't set off by itself, the next start takes it off (1.5.0 and newer take
+# it over params.set). and its automatic mode, 0 when it never sets off by itself
+PARAM_PAUSE = "/mower_logic/manual_pause_mowing"
+PARAM_AUTOMATIC = "/mower_logic/automatic_mode"
+RPC_SET_PARAMS = "params.set"
+# why it heads home with that pause set (its DOCKING event)
+PAUSE_REASON = "Manual pause"
+# a stop counts once the mower stood or headed home this long (s): it may be about to set off, or go on by itself
+STOP_HOLDS = 2
+# whoever stops it hears after this long (s) that it hasn't stopped
+STOP_ANSWER = 15
+# the same stop again after this long (s) while the mower goes on doing the same, for STOP_ANSWER: one can get lost
+STOP_REPEAT = 4
+# this long (s) a stop is sent again whenever the mower does something else: OpenMower loses one that comes while it
+# waits after the GPS fix (gps_wait_time, up to 60 s) and starts to mow
+STOP_WATCH = 90
+# unheard for longer than this (s) one that was on its way home may be up to something else, a docking retry takes a
+# few minutes at most
+HOMEWARD_FOR = 300
 
 # keys listeners can ask for, sensors are "sensor:<id>"
 KEY_STATE = "state"
@@ -96,6 +123,18 @@ class CannotConnect(Exception):
 
 class InvalidAuth(Exception):
     """The broker turned the login down."""
+
+
+class NotStopped(Exception):
+    """The mower got the stop but doesn't show that it stopped."""
+
+    key = "not_stopped"
+
+
+class NotHeld(NotStopped):
+    """It stopped, but OpenMower's own pause couldn't be set: it may set off again by itself."""
+
+    key = "not_held"
 
 
 class NoMower(Exception):
@@ -313,6 +352,24 @@ class Mower:
         self._was_available = False
         self.closed = False
         self.state: dict[str, Any] | None = None
+        # how many robot_state came, and the current_state before the one it has now, None when it isn't sure
+        self._states = 0
+        self._state_before: str | None = None
+        # it was idle since robot_state last changed its state, only an event told
+        self._was_idle = False
+        # the stop still being watched, and what whoever asked for it waits on: what to raise, None once it stopped
+        self._stopping: asyncio.Task[None] | None = None
+        self._stop_answer: asyncio.Future[type[Exception] | None] | None = None
+        # how many stops were asked for, whoever starts it after a wait looks whether one came meanwhile
+        self.stops = 0
+        # OpenMower with params.set (planning sets it), and its automatic mode, None until params/json came
+        self.takes_pause = False
+        self.automatic_mode: float | None = None
+        # a stop left it standing where OpenMower may set off by itself, its own pause isn't set yet
+        self._pause_due = False
+        # only an undocking nobody saw may have been stopped by it
+        self._pause_unsure = False
+        self._pausing: asyncio.Task[None] | None = None
         # when robot_state last came, unix seconds
         self.state_time: float | None = None
         # action id -> enabled, None until actions/json came
@@ -335,8 +392,8 @@ class Mower:
         self._position_at = 0.0
         self.map: dict[str, Any] | None = None
         self.map_version = 0
-        # of the parameters only what the card needs: the gps datum (for the sun times) and how accurate a position
-        # mower_logic takes. the rest stays out, ntrip logins are in there
+        # of the parameters only what's needed: the gps datum (for the sun times), how accurate a position mower_logic
+        # takes and automatic_mode above. the rest stays out, ntrip logins are in there
         self.datum: dict[str, float] | None = None
         self.max_position_accuracy: float | None = None
         self.track = Track()
@@ -400,6 +457,23 @@ class Mower:
         return doing.lower()
 
     @property
+    def waits_for_plan(self) -> bool:
+        """Whether the job stands until the planner has the plan of its area (MowBite OS)."""
+        state = self.state or {}
+        return state.get("current_state") == "MOWING" and state.get("current_sub_state") == "PLANNING"
+
+    @property
+    def idle(self) -> bool:
+        """Whether it does nothing: also a current_sub_state this integration doesn't know is something it does."""
+        state = self.state or {}
+        return state.get("current_state") == "IDLE" and not state.get("current_sub_state")
+
+    @property
+    def backing_out(self) -> bool:
+        """Whether it leaves the dock only to try docking again: it's still on its way home."""
+        return (self.state or {}).get("current_state") == "UNDOCKING" and self._state_before == "DOCKING"
+
+    @property
     def live_position(self) -> dict[str, Any] | None:
         """Where position/json last put the mower, None once it stopped coming: robot_state's pose is newer then."""
         if self.position is None or time.monotonic() - self._position_at >= STALE_AFTER:
@@ -430,6 +504,7 @@ class Mower:
         self.closed = True
         if self._seeding is not None:
             self._seeding.cancel()
+        self._drop_stop(CannotConnect)
         self._changed()
 
     def action_enabled(self, action_id: str) -> bool | None:
@@ -468,7 +543,212 @@ class Mower:
             raise CannotConnect
         # so it can be told later what Home Assistant sent, MQTT doesn't say who sent an action
         _LOGGER.info("Sending %s to %s", action_id, self.host)
+        stops = self.stops
         await self._client.publish(self._prefix + TOPIC_ACTION, action_id)
+        # a stop asked for since then came after the start
+        if action_id in MOVING and self.stops == stops:
+            self._drop_stop(NotStopped)
+
+    async def async_stop(self, action_id: str) -> None:
+        """Pauses (ACTION_PAUSE) or goes home (ACTION_HOME) from whatever the mower does: while it leaves the dock,
+        docks or drives for something else it stops where it is. Returns once robot_state shows it. Raises
+        CannotConnect, or NotStopped after STOP_ANSWER or when a start was sent instead (NotHeld when it only may set
+        off again); without an answer the stop is watched on, up to STOP_WATCH. A second one takes over, both hear how
+        that one ends."""
+        self.stops += 1
+        takes_over = self._stopping is not None
+        if self._stopping is not None:
+            self._stopping.cancel()
+        if self._stop_answer is None or self._stop_answer.done():
+            self._stop_answer = asyncio.get_running_loop().create_future()
+        answer = self._stop_answer
+        # not cancelled with whoever asked, an automation that starts over say
+        self._stopping = asyncio.get_running_loop().create_task(self._keep_stopping(action_id, answer, takes_over))
+        done, _ = await asyncio.wait({answer}, timeout=STOP_ANSWER)
+        failed = answer.result() if done else NotHeld if self._pause_due and self._fresh and self.idle else NotStopped
+        if failed is not None:
+            raise failed
+
+    def _drop_stop(self, why: type[Exception]) -> None:
+        """Whoever still waits for the stop hears that it didn't."""
+        if self._stopping is not None:
+            self._stopping.cancel()
+            self._stopping = None
+        self._drop_pause()
+        if self._stop_answer is not None and not self._stop_answer.done():
+            self._stop_answer.set_result(why)
+
+    async def _keep_stopping(
+        self, action_id: str, answer: asyncio.Future[type[Exception] | None], takes_over: bool
+    ) -> None:
+        """Sends what stops the mower in the state it's in, again for each other state and while it doesn't follow,
+        until it stopped for STOP_HOLDS. The answer: None once it did, else what to raise. takes_over: another stop
+        went out already, so one that can't be sent doesn't end it."""
+
+        def tell(failed: type[Exception] | None) -> None:
+            if not answer.done():
+                answer.set_result(failed)
+
+        came = asyncio.Event()
+        unlisten = self.add_listener(KEY_STATE, came.set)
+        # a pause ends its way home only when it was on it already, or may have been: sent home later it goes on
+        homeward = self._homeward or not self._fresh
+        seen = self._states
+        until = time.monotonic() + STOP_WATCH
+        # what it was doing when a stop last went out and when, and since when it does that
+        sent: tuple[Any, ...] | None = None
+        sent_at = doing_since = 0.0
+        stopped_since: float | None = None
+        doing_before: tuple[Any, ...] | None = None
+        first = True
+        try:
+            while True:
+                doing, now = self._doing(), time.monotonic()
+                if doing != doing_before:
+                    doing_before, doing_since = doing, now
+                if doing != sent or (now - sent_at >= STOP_REPEAT and now - doing_since < STOP_ANSWER):
+                    try:
+                        await self._send_stop(action_id)
+                        sent, sent_at = doing, now
+                    except CannotConnect:
+                        if first and not takes_over:
+                            tell(CannotConnect)
+                            return
+                        sent = None
+                first = False
+                if self._fresh and (self.state or {}).get("current_state") == "UNDOCKING":
+                    # what comes after it counts, however long it takes
+                    until = max(until, now + STOP_ANSWER)
+                if now >= until:
+                    _LOGGER.warning("%s doesn't show that it stopped", self.host)
+                    tell(NotStopped)
+                    return
+                # as long as it's stopped nothing goes out
+                while True:
+                    with suppress(TimeoutError):
+                        async with asyncio.timeout(STOP_REPEAT):
+                            await came.wait()
+                    came.clear()
+                    if self._states == seen:
+                        if stopped_since is not None and self._fresh:
+                            continue
+                        stopped_since = None
+                        break
+                    seen = self._states
+                    homeward = homeward and self._homeward
+                    if not self._stopped(action_id, homeward):
+                        stopped_since = None
+                        break
+                    sent = doing_before = None
+                    now = time.monotonic()
+                    stopped_since = now if stopped_since is None else stopped_since
+                    if self._pause_unsure and (self.state or {}).get("is_charging"):
+                        # it only stood in its dock, there OpenMower goes on by itself as it did
+                        self._drop_pause()
+                    if now - stopped_since >= STOP_HOLDS:
+                        if self._pause_due and self.idle:
+                            self._set_pause()
+                            if now < until:
+                                continue
+                            _LOGGER.warning("%s stopped but doesn't take its pause", self.host)
+                            tell(NotHeld)
+                            return
+                        tell(None)
+                        # out of the dock for another try it could still turn out to be mowing
+                        if not self.backing_out:
+                            return
+        finally:
+            unlisten()
+            if self._stopping is asyncio.current_task():
+                self._stopping = None
+                self._drop_pause()
+
+    def _set_pause(self) -> None:
+        """Sets OpenMower's own pause, tried until it's set or the stop is over."""
+        if self._pausing is None or self._pausing.done():
+            self._pausing = asyncio.get_running_loop().create_task(self._keep_pausing())
+
+    def _drop_pause(self) -> None:
+        self._pause_due = self._pause_unsure = False
+        if self._pausing is not None:
+            self._pausing.cancel()
+            self._pausing = None
+
+    async def _keep_pausing(self) -> None:
+        # mowing or paused in its job OpenMower would go home on it
+        while self._pause_due and self._fresh and (self.state or {}).get("current_state") in ("UNDOCKING", "IDLE"):
+            try:
+                taken = await self.async_rpc(RPC_SET_PARAMS, {"params": {PARAM_PAUSE: True}}, STOP_CALL_TIMEOUT)
+                if isinstance(taken, dict) and taken.get(PARAM_PAUSE) is True:
+                    self._pause_due = False
+                    return
+                _LOGGER.debug("%s didn't take its pause: %s", self.host, taken)
+            except (RpcError, CannotConnect, TimeoutError, aiomqtt.MqttError) as err:
+                _LOGGER.debug("%s didn't take its pause: %s", self.host, err)
+            await asyncio.sleep(STOP_REPEAT)
+
+    @property
+    def _fresh(self) -> bool:
+        return self.state is not None and time.monotonic() - self._state_at < FRESH_FOR_MOVING
+
+    @property
+    def _homeward(self) -> bool:
+        return (self.state or {}).get("current_state") == "DOCKING" or self.backing_out
+
+    def _doing(self) -> tuple[Any, ...]:
+        """What a stop depends on: another one of these takes another stop, or the same one again."""
+        state = self.state or {}
+        current = state.get("current_state")
+        return self._client, self._fresh, current, state.get("current_sub_state") if current == "IDLE" else None
+
+    def _stopped(self, action_id: str, homeward: bool) -> bool:
+        """Whether the mower does what that stop is for, homeward: it was on its way home already."""
+        if self.idle:
+            return True
+        state = self.state or {}
+        current = state.get("current_state")
+        # driven by hand MowBite OS only takes the blade back
+        if current == "MANUAL_MOWING":
+            return state.get("blade_running") == 0
+        if action_id == ACTION_PAUSE:
+            return current == "PAUSED" or (self._homeward and not homeward)
+        return self._homeward
+
+    async def _send_stop(self, action_id: str) -> None:
+        """The one the mower takes in the state it's in, the others it would drop. Raises CannotConnect."""
+        state = self.state or {}
+        current, doing = state.get("current_state"), state.get("current_sub_state")
+        action_ids = [action_id]
+        if not self._fresh:
+            # it may be mowing or on its way to, unless it was on its way home a moment ago
+            if not (action_id == ACTION_HOME and self._homeward and time.monotonic() - self._state_at < HOMEWARD_FOR):
+                action_ids.append(ACTION_ABORT_UNDOCKING)
+        elif current == "UNDOCKING" and not (action_id == ACTION_HOME and self.backing_out):
+            action_ids = [ACTION_ABORT_UNDOCKING]
+        elif current == "DOCKING" and action_id == ACTION_PAUSE:
+            action_ids = [ACTION_ABORT_DOCKING]
+        elif current == "IDLE" and doing and doing not in STOP_CALLS:
+            # MowBite OS ends finding its heading with this one, not with a pause
+            action_ids = [ACTION_HOME]
+        if pauses := ACTION_ABORT_UNDOCKING in action_ids and self.takes_pause and self.automatic_mode != 0:
+            # also when sending fails, it may have gone out all the same
+            seen = self._fresh or current == "UNDOCKING"
+            self._pause_unsure = not seen and (self._pause_unsure or not self._pause_due)
+            self._pause_due = True
+        try:
+            if self._fresh and current == "IDLE" and doing in STOP_CALLS:
+                await self.async_rpc(STOP_CALLS[doing], None, STOP_CALL_TIMEOUT)
+                return
+            for stop in action_ids:
+                await self.async_action(stop)
+            if pauses:
+                # after the stop, which goes out whatever becomes of the pause
+                self._set_pause()
+        except (RpcError, TimeoutError) as err:
+            # robot_state shows whether it stopped all the same
+            _LOGGER.debug("%s didn't take the stop: %s", self.host, err)
+        except aiomqtt.MqttError as err:
+            raise CannotConnect from err
 
     async def async_rpc(self, method: str, params: Any = None, timeout: float = RPC_TIMEOUT) -> Any:
         """Asks the mower over rpc/request, raises RpcError, CannotConnect or TimeoutError."""
@@ -621,7 +901,15 @@ class Mower:
             if not isinstance(data, dict):
                 return
             before = self.state
+            if (was := (before or {}).get("current_state")) != data.get("current_state"):
+                # after a gap it may have done something else in between
+                self._state_before = was if self._fresh and not self._was_idle else None
+                self._was_idle = False
+            elif time.monotonic() - self._state_at >= HOMEWARD_FOR:
+                # out of the dock again after a longer gap it needn't be the docking retry from before it
+                self._state_before = None
             self.state = data
+            self._states += 1
             self._state_at = time.monotonic()
             self.state_time = time.time()
             # an emergency stop comes as an EMERGENCY event only for mower_logic's own reasons, the stop button, a
@@ -700,6 +988,7 @@ class Mower:
             lon = next((v for k, v in numbers.items() if k.endswith(("/datum_long", "/datum_lon"))), None)
             self.datum = {"lat": lat, "lon": lon} if lat is not None and lon is not None and (lat or lon) else None
             self.max_position_accuracy = numbers.get("/mower_logic/max_position_accuracy")
+            self.automatic_mode = numbers.get(PARAM_AUTOMATIC)
             self._changed()
         elif topic == TOPIC_RPC_RESPONSE:
             data = _json(payload)
@@ -772,6 +1061,14 @@ class Mower:
             elif told is None:
                 self._emergency_reason = (reason, now)
             return
+        if (
+            event["type"] == "DOCKING"
+            and event.get("reason") == PAUSE_REASON
+            and (self.state or {}).get("current_state") == "UNDOCKING"
+            and (self.last_state_event or {}).get("state") == "UNDOCKING"
+        ):
+            # with its pause set OpenMower says twice a second that it heads home until it stopped leaving the dock
+            return
         event_id = event.get("id")
         if isinstance(event_id, str):
             if event_id in self._seen:
@@ -779,6 +1076,9 @@ class Mower:
             self._seen.append(event_id)
         if event["type"] == "STATE":
             self.last_state_event = event
+            if event.get("state") == "IDLE" and (self.state or {}).get("current_state") != "IDLE":
+                # OpenMower's robot_state comes once a second, a short idle between docking and leaving isn't in it
+                self._was_idle, self._state_before = True, None
             if event.get("state") != "MOWING":
                 # the next AREA event says where it mows then, until it comes robot_state's area counts
                 self.area = self.area_id = None

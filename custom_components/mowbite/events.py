@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .mower import finite_number
+from .mower import PAUSE_REASON, finite_number
 from .reasons import SEVERITIES, Reasons, decimal, loaded, readable
 
 SEVERITY_ERROR = "error"
@@ -64,6 +64,8 @@ EVENT_TYPES = [
     # MowBite OS: charging stopped on the dock, or only a small current flows (battery cold or deeply discharged)
     "charging_lost",
     "charging_slow",
+    # MowBite OS: a kernel update didn't stay, the mower runs the kernel from before
+    "kernel_fell_back",
 ]
 
 # what an event of MowBite OS carries around its reason, the rest of its fields are the reason's numbers
@@ -137,6 +139,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "waiting_for_sight": "Waiting for the sensor behind to see",
         "charging_lost": "Not charging",
         "charging_slow": "Charging only slowly (battery cold or deeply discharged)",
+        "kernel_fell_back": "Kernel went back",
         "reason_path_failed": "couldn't follow the path",
         "reason_approach_failed": "approach failed",
         "reason_dock_failed": "no contact with the charger",
@@ -201,6 +204,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "waiting_for_sight": "Wartet, bis der Sensor hinten sieht",
         "charging_lost": "Lädt nicht",
         "charging_slow": "Lädt nur schwach (Akku kalt oder tiefentladen)",
+        "kernel_fell_back": "Kernel zurückgesetzt",
         "reason_path_failed": "konnte dem Weg nicht folgen",
         "reason_approach_failed": "Anfahrt fehlgeschlagen",
         "reason_dock_failed": "kein Kontakt zur Ladestation",
@@ -214,7 +218,7 @@ TEXTS: dict[str, dict[str, str]] = {
 def home_reason(reason: str | None) -> str | None:
     if not reason:
         return None
-    if reason == "Manual pause":
+    if reason == PAUSE_REASON:
         return HOME_PAUSED
     if reason.startswith("Battery"):
         return HOME_BATTERY
@@ -382,6 +386,8 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             return told("charging_lost", SEVERITY_WARNING)
         case "CHARGING_SLOW":
             return told("charging_slow", SEVERITY_INFO)
+        case "KERNEL_FELL_BACK":
+            return told("kernel_fell_back", SEVERITY_WARNING)
         case "DOCKING":
             why = home_reason(reason)
             value = _number(reason)

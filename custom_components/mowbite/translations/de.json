@@ -149,6 +149,7 @@
               "heading_home": "Fährt nach Hause",
               "job_complete": "Alle Flächen fertig",
               "job_reset": "Job verworfen",
+              "kernel_fell_back": "Kernel zurückgesetzt",
               "mow_motor_spinup_failed": "Mähmotor lief nicht an",
               "mowing_refused": "Mähen nicht gestartet",
               "navigation_error": "Navigationsfehler",
@@ -323,6 +324,9 @@
         "state_attributes": {
           "areas": {
             "name": "Flächen"
+          },
+          "mowed_percent": {
+            "name": "Gemäht (%)"
           }
         }
       },
@@ -391,7 +395,9 @@
           "undocking": "Verlässt das Dock",
           "driving": "Fährt",
           "calibrating": "Kalibrierfahrt",
-          "setup": "Einrichtungsfahrt"
+          "setup": "Einrichtungsfahrt",
+          "aligning": "Sucht die Ausrichtung",
+          "planning": "Der Planer berechnet die Bahnen"
         }
       },
       "tightest_place": {
@@ -486,6 +492,15 @@
   "exceptions": {
     "action_unavailable": {
       "message": "Das nimmt der Mäher gerade nicht an."
+    },
+    "stopped_meanwhile": {
+      "message": "Nicht gestartet, der Mäher wurde inzwischen angehalten."
+    },
+    "not_stopped": {
+      "message": "Der Mäher zeigt nicht, dass er angehalten hat. Sieh nach ihm."
+    },
+    "not_held": {
+      "message": "Der Mäher hat angehalten, aber die Pause von OpenMower ließ sich nicht setzen. Er kann von selbst wieder losfahren. Sieh nach ihm."
     },
     "not_connected": {
       "message": "Keine Verbindung zum Mäher."

@@ -7,7 +7,7 @@ from homeassistant.components.lawn_mower import (
     LawnMowerEntity,
     LawnMowerEntityFeature,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -21,7 +21,9 @@ from .mower import (
     ACTION_START,
     KEY_ACTIONS,
     KEY_STATE,
+    STOPPING,
     CannotConnect,
+    NotStopped,
 )
 
 PARALLEL_UPDATES = 0
@@ -62,9 +64,6 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
 
     def __init__(self, entry: MowbiteConfigEntry) -> None:
         super().__init__(entry, "mower")
-        # the state robot_state showed last and the one before it
-        self._last: str | None = None
-        self._before: str | None = None
 
     @property
     def activity(self) -> LawnMowerActivity | None:
@@ -75,11 +74,12 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
             return LawnMowerActivity.ERROR
         current = state.get("current_state")
         # a docking retry backs out of the dock (UNDOCKING) and tries again, it's still on its way home
-        if current == "UNDOCKING" and self._before == "DOCKING":
+        if self.mower.backing_out:
             return LawnMowerActivity.RETURNING
         if current == "IDLE":
-            # driving while idle is neither docked nor standing still, and Home Assistant has no word for it
-            if self.mower.idle_drive is not None:
+            # driving while idle is neither docked nor standing still, and Home Assistant has no word for it. what this
+            # integration doesn't know may be a drive too
+            if not self.mower.idle:
                 return None
             return LawnMowerActivity.DOCKED if self._in_dock(state) else IDLE
         return ACTIVITIES.get(current)
@@ -97,13 +97,6 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
         except (TypeError, ValueError):
             return False
 
-    @callback
-    def _update(self) -> None:
-        current = (self.mower.state or {}).get("current_state")
-        if current != self._last:
-            self._before, self._last = self._last, current
-        super()._update()
-
     async def async_start_mowing(self) -> None:
         # paused it goes on where it stopped, otherwise it starts the job
         paused = (self.mower.state or {}).get("current_state") == "PAUSED"
@@ -120,6 +113,11 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
         if refused := self.mower.refusal(action_id):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key=refused)
         try:
-            await self.mower.async_action(action_id)
+            if action_id in STOPPING:
+                await self.mower.async_stop(action_id)
+            else:
+                await self.mower.async_action(action_id)
         except CannotConnect as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
+        except NotStopped as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key=err.key) from err
