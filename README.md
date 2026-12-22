@@ -46,7 +46,7 @@ colours, icons and garden pictures from it, and more entities come (schedule, st
 > The integration only shows what your mower has. Entities that need a newer OpenMower, MowBite OS, the MowBite app
 > or the MowBite Planner come once the mower first provides the data. See [Which mower](#which-mower).
 
-MowBite for Home Assistant is a community project and not affiliated with OpenMower, Airseekers, YardForce or Home
+MowBite for Home Assistant is a community project and not affiliated with Airseekers, YardForce or Home
 Assistant. Questions, test reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4). The integration
 and the card are also shown on [mowbite.com](https://mowbite.com/home-assistant/).
 
