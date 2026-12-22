@@ -165,11 +165,12 @@ off for the winter. None of them shows that your mower can't do.
   while MowBite OS drives for something else (finding its heading, a calibration, a setup step). The action is done
   once the mower shows that it stopped or heads home, after 2 to 3 seconds. If it doesn't within 15 seconds, the action
   fails, so an automation can tell you, and should it then start to mow within 90 seconds, the stop goes out again.
-  OpenMower's undocking with a perimeter wire can't be stopped, it's stopped once it mows.
+  Along a perimeter wire OpenMower can't be stopped: leaving the dock it's stopped once it mows, on its way home it
+  drives on into the dock.
   In OpenMower's automatic mode, and in the semi-automatic one with a job begun, the mower would set off again by
-  itself once it's ready. From OpenMower 1.5.0 on, a stop while it leaves the dock therefore also sets OpenMower's own
-  pause (`manual_pause_mowing`), the next start takes it off again. If it can't be set, the action fails. An older
-  OpenMower does set off again after such a stop, and so does any after a pause on its way home.
+  itself once it's ready. From OpenMower 1.5.0 on, a stop while it leaves the dock and a pause on its way home therefore
+  also set OpenMower's own pause (`manual_pause_mowing`), the next start takes it off again. If it can't be set, the
+  action fails. An OpenMower before 1.5.0 does set off again after them.
 - **Sensors**: battery, state, GPS quality and accuracy, battery voltage and mow motor temperature. Off by default:
   charge voltage and current, motor controller temperatures, mow motor current and speed.
 - **Binary sensors**: emergency stop, charging, rain and whether the GPS has a fix.

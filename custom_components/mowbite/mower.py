@@ -76,6 +76,7 @@ PARAM_AUTOMATIC = "/mower_logic/automatic_mode"
 RPC_SET_PARAMS = "params.set"
 # why it heads home with that pause set (its DOCKING event)
 PAUSE_REASON = "Manual pause"
+PAUSE_STATES = ("UNDOCKING", "DOCKING", "IDLE")
 # a stop counts once the mower stood or headed home this long (s): it may be about to set off, or go on by itself
 STOP_HOLDS = 2
 # whoever stops it hears after this long (s) that it hasn't stopped
@@ -367,6 +368,8 @@ class Mower:
         self.automatic_mode: float | None = None
         # a stop left it standing where OpenMower may set off by itself, its own pause isn't set yet
         self._pause_due = False
+        # it docked, only an event told so far that it's no longer on its way home
+        self._docked = False
         # only an undocking nobody saw may have been stopped by it
         self._pause_unsure = False
         self._pausing: asyncio.Task[None] | None = None
@@ -642,8 +645,8 @@ class Mower:
                     sent = doing_before = None
                     now = time.monotonic()
                     stopped_since = now if stopped_since is None else stopped_since
-                    if self._pause_unsure and (self.state or {}).get("is_charging"):
-                        # it only stood in its dock, there OpenMower goes on by itself as it did
+                    if (self._pause_unsure or self._docked) and (self.state or {}).get("is_charging"):
+                        # it only stood in its dock or got there, there OpenMower goes on by itself as it did
                         self._drop_pause()
                     if now - stopped_since >= STOP_HOLDS:
                         if self._pause_due and self.idle:
@@ -676,7 +679,7 @@ class Mower:
 
     async def _keep_pausing(self) -> None:
         # mowing or paused in its job OpenMower would go home on it
-        while self._pause_due and self._fresh and (self.state or {}).get("current_state") in ("UNDOCKING", "IDLE"):
+        while self._pause_due and self._fresh and (self.state or {}).get("current_state") in PAUSE_STATES:
             try:
                 taken = await self.async_rpc(RPC_SET_PARAMS, {"params": {PARAM_PAUSE: True}}, STOP_CALL_TIMEOUT)
                 if isinstance(taken, dict) and taken.get(PARAM_PAUSE) is True:
@@ -730,9 +733,11 @@ class Mower:
         elif current == "IDLE" and doing and doing not in STOP_CALLS:
             # MowBite OS ends finding its heading with this one, not with a pause
             action_ids = [ACTION_HOME]
-        if pauses := ACTION_ABORT_UNDOCKING in action_ids and self.takes_pause and self.automatic_mode != 0:
+        # either one leaves it standing on the lawn, unless it had docked already
+        aborts = ACTION_ABORT_UNDOCKING in action_ids or (ACTION_ABORT_DOCKING in action_ids and not self._docked)
+        if pauses := aborts and self.takes_pause and self.automatic_mode != 0:
             # also when sending fails, it may have gone out all the same
-            seen = self._fresh or current == "UNDOCKING"
+            seen = self._fresh or (current == "UNDOCKING" and time.monotonic() - self._state_at < HOMEWARD_FOR)
             self._pause_unsure = not seen and (self._pause_unsure or not self._pause_due)
             self._pause_due = True
         try:
@@ -901,9 +906,12 @@ class Mower:
             if not isinstance(data, dict):
                 return
             before = self.state
-            if (was := (before or {}).get("current_state")) != data.get("current_state"):
-                # after a gap it may have done something else in between
-                self._state_before = was if self._fresh and not self._was_idle else None
+            was, current = (before or {}).get("current_state"), data.get("current_state")
+            # still docking after a gap it docks anew
+            self._docked = self._docked and (current == "IDLE" or (current == was and self._fresh))
+            if was != current:
+                # after a gap it may have done something else in between, docked and left again takes longer than this
+                self._state_before = was if self.available and not self._was_idle else None
                 self._was_idle = False
             elif time.monotonic() - self._state_at >= HOMEWARD_FOR:
                 # out of the dock again after a longer gap it needn't be the docking retry from before it
@@ -1064,10 +1072,11 @@ class Mower:
         if (
             event["type"] == "DOCKING"
             and event.get("reason") == PAUSE_REASON
-            and (self.state or {}).get("current_state") == "UNDOCKING"
-            and (self.last_state_event or {}).get("state") == "UNDOCKING"
+            and (current := (self.state or {}).get("current_state")) in ("UNDOCKING", "DOCKING")
+            and (self.last_state_event or {}).get("state") == current
         ):
-            # with its pause set OpenMower says twice a second that it heads home until it stopped leaving the dock
+            # with its pause set OpenMower says twice a second that it heads home until it stopped leaving the dock, along
+            # a perimeter wire also until it's in it
             return
         event_id = event.get("id")
         if isinstance(event_id, str):
@@ -1079,9 +1088,13 @@ class Mower:
             if event.get("state") == "IDLE" and (self.state or {}).get("current_state") != "IDLE":
                 # OpenMower's robot_state comes once a second, a short idle between docking and leaving isn't in it
                 self._was_idle, self._state_before = True, None
+            if event.get("state") != "IDLE":
+                self._docked = False
             if event.get("state") != "MOWING":
                 # the next AREA event says where it mows then, until it comes robot_state's area counts
                 self.area = self.area_id = None
+        elif event["type"] == "DOCKED":
+            self._docked = True
         elif event["type"] == "AREA":
             self.area = event.get("area_name") or None
             self.area_id = event.get("area_id") or None
