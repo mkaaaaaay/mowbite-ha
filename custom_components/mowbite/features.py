@@ -23,6 +23,8 @@ EVENTS = "events"
 MAP = "map"
 # the gps datum came (params/json): the map has a place on earth
 DATUM = "datum"
+# MowBite OS takes an emergency stop without a login
+STOP = "stop"
 
 
 class Features:
@@ -63,9 +65,9 @@ class Features:
 
     @callback
     def keep_rpcs(self, methods: Iterable[str]) -> None:
-        """Of the rpcs only these, for a mower that runs something else than before."""
+        """Of the rpcs only these, for a mower that runs OpenMower again. It takes no emergency stop either."""
         kept = {RPC + method for method in methods}
-        gone = {feature for feature in self._have if feature.startswith(RPC) and feature not in kept}
+        gone = {feature for feature in self._have if (feature.startswith(RPC) and feature not in kept) or feature == STOP}
         if not gone:
             return
         self._have -= gone

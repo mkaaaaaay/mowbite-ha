@@ -18,7 +18,7 @@ from . import MowbiteConfigEntry
 from .app import AppRefused, AppStatus
 from .const import DOMAIN
 from .entity import MowbiteEntity, async_add_when_there
-from .features import ACTION, APP, RPC
+from .features import ACTION, APP, RPC, STOP
 from .mower import (
     ACTION_RESET_EMERGENCY,
     ACTION_RESET_JOB,
@@ -27,7 +27,9 @@ from .mower import (
     ACTION_START,
     KEY_ACTIONS,
     KEY_STATE,
+    KEY_STOP,
     CannotConnect,
+    NotConfirmed,
     RpcError,
 )
 from .planning import ANGLE_RESET, KEY_PLANNING, LEFTOVERS
@@ -152,6 +154,7 @@ async def async_setup_entry(
                 (ACTION + description.action_id, lambda description=description: MowbiteButton(entry, description))
                 for description in NEWER_BUTTONS
             ),
+            (STOP, lambda: MowbiteEmergencyStopButton(entry)),
             (RPC + LEFTOVERS, lambda: MowbiteLeftoversButton(entry)),
             (RPC + ANGLE_RESET, lambda: MowbiteAngleResetButton(entry)),
             *(
@@ -183,6 +186,29 @@ class MowbiteButton(MowbiteEntity, ButtonEntity):
             await self.mower.async_action(self.entity_description.action_id)
         except CannotConnect as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
+
+
+class MowbiteEmergencyStopButton(MowbiteEntity, ButtonEntity):
+    """Stops the mower like STOP at the mower, also while it doesn't let Home Assistant in. Never behind pause or go
+    home: a mower it stopped stays so until its emergency stop is reset"""
+
+    _attr_translation_key = "emergency_stop"
+    _listen = (KEY_STOP,)
+
+    def __init__(self, entry: MowbiteConfigEntry) -> None:
+        super().__init__(entry, "emergency_stop")
+        self._features = entry.runtime_data.features
+
+    @property
+    def available(self) -> bool:
+        # forgotten once the mower runs OpenMower again
+        return self._features.has(STOP) and self.mower.can_emergency_stop
+
+    async def async_press(self) -> None:
+        try:
+            await self.mower.async_emergency_stop()
+        except NotConfirmed as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="stop_not_confirmed") from err
 
 
 class MowbiteSnoozeButton(MowbiteEntity, ButtonEntity):

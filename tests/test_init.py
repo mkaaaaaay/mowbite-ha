@@ -25,7 +25,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.mowbite import mower as mower_module
 from custom_components.mowbite.event import SAME_TIME
-from custom_components.mowbite.mower import STALE_AFTER, Mower
+from custom_components.mowbite.mower import STALE_AFTER, Mower, NotConfirmed
 
 from .conftest import ACTIONS, ROBOT_STATE, send
 
@@ -236,6 +236,53 @@ async def test_asks_for_a_login(hass: HomeAssistant, mower: Mower) -> None:
     send(mower, "mowbite/auth/status", {"schema": 1, "state": "set"})
     await hass.async_block_till_done()
     assert len(hass.config_entries.flow.async_progress()) == 1
+
+
+async def test_emergency_stop_button(hass: HomeAssistant, mower: Mower) -> None:
+    stop = "button.openmower_stop_emergency_stop"
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "open"})
+    await hass.async_block_till_done()
+    assert hass.states.get(stop) is None
+    # there also while the mower lets Home Assistant see nothing else
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "unset", "stop": True})
+    mower._state_at = 0.0
+    mower.check()
+    await hass.async_block_till_done()
+    assert hass.states.get("lawn_mower.openmower").state == STATE_UNAVAILABLE
+    assert hass.states.get(stop).state != STATE_UNAVAILABLE
+    with patch.object(mower, "async_emergency_stop", AsyncMock()) as sent:
+        await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: stop}, blocking=True)
+        sent.assert_awaited_once_with()
+        sent.side_effect = NotConfirmed
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: stop}, blocking=True)
+        assert err.value.translation_key == "stop_not_confirmed"
+        # while Home Assistant connects anew a press goes out as well
+        sent.reset_mock(side_effect=True)
+        mower._connected = False
+        mower._notify_all()
+        await hass.async_block_till_done()
+        await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: stop}, blocking=True)
+        sent.assert_awaited_once_with()
+    # gone only while the mower is there and says it takes none, a cleared status doesn't say so
+    mower._connected = True
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "open"})
+    await hass.async_block_till_done()
+    assert hass.states.get(stop).state == STATE_UNAVAILABLE
+    mower.handle("mowbite/auth/status", b"")
+    await hass.async_block_till_done()
+    assert hass.states.get(stop).state != STATE_UNAVAILABLE
+    # pause and go home never use it
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING"})
+    await hass.async_block_till_done()
+    with (
+        patch.object(mower, "async_emergency_stop", AsyncMock()) as sent,
+        patch.object(mower, "async_stop", AsyncMock()) as stopped,
+    ):
+        for service in ("pause", "dock"):
+            await _call(hass, service)
+        assert stopped.await_count == 2
+        sent.assert_not_awaited()
 
 
 async def test_action_without_connection(hass: HomeAssistant, mower: Mower) -> None:

@@ -35,6 +35,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Mowbite
             "available": mower.available,
             "login": mower.login,
             "login_needed": mower.login_needed,
+            "takes_stop": mower.takes_stop,
             "robot_state": mower.state,
             "actions": mower.actions,
             "sensor_infos": mower.sensor_infos,

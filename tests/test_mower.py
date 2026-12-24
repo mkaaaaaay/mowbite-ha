@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator
-from contextlib import suppress
+from collections.abc import AsyncIterator, Iterator
+from contextlib import nullcontext, suppress
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -23,6 +23,7 @@ from custom_components.mowbite.mower import (
     InvalidAuth,
     Mower,
     NoMower,
+    NotConfirmed,
     NotHeld,
     NotStopped,
     RpcError,
@@ -351,12 +352,15 @@ async def test_connects_again_after_any_error() -> None:
 
     gone = []
     mower.add_listener("state", lambda: gone.append(mower.connected))
+    mower.takes_stop = False
     with patch.object(mower_module, "_client", client), patch.object(mower_module, "RECONNECT_MIN", 0):
         task = asyncio.create_task(mower.run())
         for _ in range(40):
             await asyncio.sleep(0)
         assert len(connections) == 2 and mower.connected
         assert mower.actions is not None
+        # whether it takes an emergency stop is asked anew
+        assert mower.takes_stop is None
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
@@ -452,6 +456,191 @@ async def test_login_turned_down() -> None:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+
+class StopBroker:
+    """What MowBite OS's broker does with an emergency stop: the answer goes only to the client id that asked."""
+
+    def __init__(self, *answers: dict | None, down: int = 0, wants: str | None = None) -> None:
+        self.answers = list(answers)
+        self.down = down
+        # the username it wants, None for one that takes anyone
+        self.wants = wants
+        self.logins: list[tuple[object, object]] = []
+        self.sent: list[str] = []
+
+    def __call__(self, host, port, username, password, timeout, identifier=None) -> MagicMock:
+        self.logins.append((username, password))
+        told: asyncio.Queue[SimpleNamespace] = asyncio.Queue()
+        topics: list[str] = []
+
+        async def subscribe(topic: str) -> None:
+            topics.append(topic)
+
+        async def publish(topic: str, payload: str) -> None:
+            assert topic == "lab/mowbite/stop"
+            # asked for before the stop goes out, else the answer is missed
+            assert topics == [f"lab/mowbite/stop/response/{identifier}"]
+            assert re.fullmatch(r"[A-Za-z0-9._-]{1,64}", identifier) and json.loads(payload) == {"client": identifier}
+            self.sent.append(identifier)
+            answer = self.answers.pop(0) if self.answers else None
+            if answer is not None:
+                told.put_nowait(SimpleNamespace(topic=topics[0], payload=json.dumps(answer).encode(), retain=False))
+
+        async def messages() -> AsyncIterator[SimpleNamespace]:
+            while True:
+                yield await told.get()
+
+        connection = MagicMock()
+        connection.__aexit__.return_value = False
+        if self.down:
+            self.down -= 1
+            connection.__aenter__.side_effect = aiomqtt.MqttError("off")
+        elif self.wants and username != self.wants:
+            connection.__aenter__.side_effect = aiomqtt.MqttCodeError(5)
+        else:
+            connection.__aenter__.return_value = SimpleNamespace(
+                subscribe=subscribe, publish=publish, messages=messages()
+            )
+        return connection
+
+
+@pytest.fixture
+def quick_stop() -> Iterator[None]:
+    with (
+        patch.object(mower_module, "STOP_RESEND", 0.02),
+        patch.object(mower_module, "STOP_CONFIRM", 0.3),
+        patch.object(mower_module, "STOP_RETRY", 0.01),
+    ):
+        yield
+
+
+@pytest.mark.parametrize("answer", [{"stopped": True, "t": 1.0}, {"stopped": False, "at_rest": True, "t": 1.0}])
+async def test_emergency_stop(quick_stop: None, answer: dict) -> None:
+    # Home Assistant's own login may be the reason nothing else gets through, the stop goes without it
+    mower = Mower("host", 1883, "ha-abc", "old", "lab")
+    mower._client = SimpleNamespace(publish=AsyncMock())
+    broker = StopBroker(answer)
+    with patch.object(mower_module, "_client", broker):
+        await mower.async_emergency_stop()
+    assert broker.logins == [(None, None)] and len(broker.sent) == 1
+    # the connection that's there sends one too
+    assert mower._client.publish.await_args.args[0] == "lab/mowbite/stop"
+    # whoever waits to start it hears of it
+    assert mower.stops == 1
+
+
+async def test_emergency_stop_sent_until_answered(quick_stop: None) -> None:
+    mower = Mower("host", 1883, None, None, "lab")
+    # lost, then no confirmation, then stopped
+    broker = StopBroker(None, {"stopped": False, "t": 1.0}, {"stopped": True, "t": 2.0})
+    with patch.object(mower_module, "_client", broker):
+        await mower.async_emergency_stop()
+    assert len(broker.sent) == 3
+
+
+async def test_emergency_stop_while_the_broker_starts(quick_stop: None) -> None:
+    mower = Mower("host", 1883, None, None, "lab")
+    broker = StopBroker({"stopped": True, "t": 1.0}, down=1)
+    with patch.object(mower_module, "_client", broker):
+        await mower.async_emergency_stop()
+    assert len(broker.logins) == 2 and len(broker.sent) == 1
+
+
+@pytest.mark.parametrize("broker", [StopBroker(), StopBroker(down=99)])
+async def test_emergency_stop_not_confirmed(quick_stop: None, broker: StopBroker) -> None:
+    mower = Mower("host", 1883, None, None, "lab")
+    # what the connection that's there took is no confirmation, and neither is it failing the end of it
+    mower._client = SimpleNamespace(publish=AsyncMock(side_effect=aiomqtt.MqttError("gone")))
+    with patch.object(mower_module, "_client", broker), pytest.raises(NotConfirmed):
+        await mower.async_emergency_stop()
+
+
+async def test_emergency_stop_at_a_broker_with_its_own_login(quick_stop: None) -> None:
+    mower = Mower("host", 1883, "home", "secret", "lab")
+    broker = StopBroker({"stopped": True, "t": 1.0}, wants="home")
+    with patch.object(mower_module, "_client", broker):
+        await mower.async_emergency_stop()
+    assert broker.logins == [(None, None), ("home", "secret")]
+
+
+async def test_emergency_stop_ids_are_its_own(quick_stop: None) -> None:
+    mower = Mower("host", 1883, None, None, "lab")
+    broker = StopBroker({"stopped": True, "t": 1.0}, {"stopped": True, "t": 2.0})
+    with patch.object(mower_module, "_client", broker):
+        await asyncio.gather(mower.async_emergency_stop(), mower.async_emergency_stop())
+    assert len(set(broker.sent)) == 2
+
+
+async def test_emergency_stop_isnt_held_up(quick_stop: None) -> None:
+    mower = Mower("host", 1883, None, None, "lab")
+
+    async def stuck(*_: object) -> None:
+        await asyncio.Event().wait()
+
+    mower._client = SimpleNamespace(publish=stuck)
+    with patch.object(mower_module, "_client", StopBroker({"stopped": True, "t": 1.0})):
+        async with asyncio.timeout(0.2):
+            await mower.async_emergency_stop()
+
+
+@pytest.mark.parametrize("answer", [None, {"stopped": True, "t": 1.0}])
+async def test_emergency_stop_ends_when_closing_fails(quick_stop: None, answer: dict | None) -> None:
+    mower = Mower("host", 1883, None, None, "lab")
+    broker = StopBroker(answer)
+
+    def client(*args: object, **kwargs: object) -> MagicMock:
+        connection = broker(*args, **kwargs)
+        # closing it fails as the time runs out, that hides that it did
+        connection.__aexit__.side_effect = aiomqtt.MqttError("Operation timed out")
+        return connection
+
+    # what the mower confirmed stays confirmed
+    ends = nullcontext() if answer else pytest.raises(NotConfirmed)
+    with patch.object(mower_module, "_client", client), ends:
+        try:
+            async with asyncio.timeout(2):
+                await mower.async_emergency_stop()
+        finally:
+            for task in list(mower._emergency_stops):
+                task.cancel()
+    assert len(broker.logins) == 1
+
+
+async def test_emergency_stop_outlives_who_asked(quick_stop: None) -> None:
+    mower = Mower("host", 1883, None, None, "lab")
+    broker = StopBroker(None, {"stopped": True, "t": 1.0})
+    with patch.object(mower_module, "_client", broker):
+        asked = asyncio.create_task(mower.async_emergency_stop())
+        await asyncio.sleep(0)
+        asked.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asked
+        await asyncio.sleep(0.1)
+    assert len(broker.sent) == 2 and not mower._emergency_stops
+
+
+def test_takes_an_emergency_stop() -> None:
+    mower = _mower()
+    told = []
+    mower.add_listener("stop", lambda: told.append(mower.can_emergency_stop))
+    mower._connected = True
+    # nothing said yet, it may take one
+    assert mower.can_emergency_stop
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "set"})
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "set", "stop": "true"})
+    assert told == [False]
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "set", "stop": True})
+    assert told == [False, True]
+    # a cleared or broken status says nothing about it
+    for unreadable in (b"", b"{"):
+        mower.handle("mowbite/auth/status", unreadable)
+        assert mower.takes_stop is None and mower.can_emergency_stop
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "set"})
+    assert not mower.can_emergency_stop
+    # never unavailable without a connection: the press would be dropped without an error
+    mower._connected = False
+    assert mower.can_emergency_stop
 
 
 async def test_probe_of_a_mower_with_its_login_on() -> None:

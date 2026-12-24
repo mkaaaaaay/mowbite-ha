@@ -23,8 +23,8 @@ from homeassistant.util import dt as dt_util
 from . import reasons, websocket
 from .app import AppSettings, AppStatus, shown_url
 from .const import CONF_APP_URL, CONF_MAP, CONF_PREFIX, CONF_SIZES, DOMAIN
-from .features import ACTION, APP, DATUM, RPC, SENSOR, Features
-from .mower import KEY_ACTIONS, KEY_LOGIN, Mower
+from .features import ACTION, APP, DATUM, RPC, SENSOR, STOP, Features
+from .mower import KEY_ACTIONS, KEY_LOGIN, KEY_STOP, Mower
 from .planning import Planning
 from .snooze import ACTION_SNOOZE_HOUR, ACTION_SNOOZE_MORNING, Snooze, next_morning
 
@@ -176,6 +176,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> b
         lambda: entry.async_create_background_task(hass, status.async_refresh_mower(), "mowbite status")
     )
     planning.add_openmower_listener(status.leave_mower)
+    planning.add_openmower_listener(lambda: mower.notify(KEY_STOP))
     entry.runtime_data = MowbiteData(
         mower,
         snooze,
@@ -207,6 +208,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> b
             entry.async_start_reauth(hass)
 
     entry.async_on_unload(mower.add_listener(KEY_LOGIN, login))
+
+    @callback
+    def stop() -> None:
+        if mower.takes_stop:
+            features.add([STOP])
+
+    entry.async_on_unload(mower.add_listener(KEY_STOP, stop))
 
     @callback
     def told() -> None:

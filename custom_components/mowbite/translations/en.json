@@ -17,7 +17,7 @@
           "password": "Password",
           "username": "Username"
         },
-        "description": "{name} now lets Home Assistant in only with a login of its own. In the MowBite app, create an access for Home Assistant in the login's settings and enter it here. Leave both empty if the login was switched off again.",
+        "description": "{name} now only lets Home Assistant in with a login of its own. An update of MowBite OS can also switch the login on by itself. If it has no password yet, open the MowBite app first: it guides you through pressing the key on the mower and setting the new password. Then create an access for Home Assistant in the app's login settings and enter it here. Until then, Home Assistant can neither pause the mower nor send it home. Leave both fields empty if the login is switched off again.",
         "title": "Login at the mower"
       },
       "reconfigure": {
@@ -84,6 +84,9 @@
       }
     },
     "button": {
+      "emergency_stop": {
+        "name": "Stop (emergency stop)"
+      },
       "mow_leftovers": {
         "name": "Mow leftovers"
       },
@@ -490,6 +493,9 @@
     }
   },
   "exceptions": {
+    "stop_not_confirmed": {
+      "message": "The mower didn't confirm the emergency stop. It may still be moving. Press STOP at the mower."
+    },
     "action_unavailable": {
       "message": "The mower doesn't take that right now."
     },

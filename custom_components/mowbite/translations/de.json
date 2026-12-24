@@ -17,7 +17,7 @@
           "password": "Passwort",
           "username": "Benutzername"
         },
-        "description": "{name} lässt Home Assistant jetzt nur noch mit einem eigenen Zugang herein. Lege in der MowBite-App in den Einstellungen des Logins einen Zugang für Home Assistant an und trage ihn hier ein. Lass beide Felder leer, wenn der Login wieder ausgeschaltet ist.",
+        "description": "{name} lässt Home Assistant jetzt nur noch mit einem eigenen Zugang herein. MowBite OS schaltet den Login bei einem Update auch von selbst ein. Hat er noch kein Passwort, öffne zuerst die MowBite-App: Sie führt dich durch den Tastendruck am Mäher und das neue Passwort. Lege dann in der App in den Einstellungen des Logins einen Zugang für Home Assistant an und trage ihn hier ein. Bis dahin kann Home Assistant den Mäher weder pausieren noch nach Hause schicken. Lass beide Felder leer, wenn der Login wieder ausgeschaltet ist.",
         "title": "Login am Mäher"
       },
       "reconfigure": {
@@ -84,6 +84,9 @@
       }
     },
     "button": {
+      "emergency_stop": {
+        "name": "Anhalten (Notaus)"
+      },
       "mow_leftovers": {
         "name": "Reste mähen"
       },
@@ -490,6 +493,9 @@
     }
   },
   "exceptions": {
+    "stop_not_confirmed": {
+      "message": "Der Mäher hat den Notaus nicht bestätigt. Er fährt vielleicht noch. Drücke STOP am Mäher."
+    },
     "action_unavailable": {
       "message": "Das nimmt der Mäher gerade nicht an."
     },

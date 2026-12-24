@@ -568,9 +568,16 @@ async def test_back_to_openmower(
     assert shown(hass) == ("off", "60", "60")
     assert hass.states.get(THEFT).state == "on"
     assert not asked_app(aioclient_mock) and not mower.takes_pause
+    stop = "button.openmower_stop_emergency_stop"
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "open", "stop": True})
+    await hass.async_block_till_done()
+    assert hass.states.get(stop).state != "unavailable"
 
     back_to_openmower(rpc)
+    # OpenMower's broker says nothing about it
+    mower.takes_stop = None
     await came_back(hass, mower)
+    assert hass.states.get(stop).state == "unavailable"
     assert shown(hass) == ("on", "35", "90")
     assert hass.states.get(THEFT).state == "unavailable"
     send(mower, "actions/json", ACTIONS)

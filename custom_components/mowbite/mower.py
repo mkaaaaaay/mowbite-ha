@@ -37,6 +37,8 @@ TOPIC_LOGIN = "mowbite/auth/status"
 LOGIN_ON = ("unset", "set")
 # calls under a login of its own, on the topic of its username
 TOPIC_SESSION = "mowbite/auth/session/"
+# stops MowBite OS like STOP at the mower, taken from anyone with or without a login. it answers on /response/<client>
+TOPIC_STOP = "mowbite/stop"
 
 ACTION_START = "mower_logic:idle/start_mowing"
 ACTION_PAUSE = "mower_logic:mowing/pause"
@@ -86,6 +88,12 @@ STOP_REPEAT = 4
 # this long (s) a stop is sent again whenever the mower does something else: OpenMower loses one that comes while it
 # waits after the GPS fix (gps_wait_time, up to 60 s) and starts to mow
 STOP_WATCH = 90
+# an emergency stop is sent again after this long (s) without an answer, and given up on after STOP_CONFIRM
+STOP_RESEND = 2
+STOP_CONFIRM = 8
+# how long the broker may take for each step of it (s), paho gives its tcp connect 5
+STOP_CONNECT = 3
+STOP_RETRY = 0.5
 # unheard for longer than this (s) one that was on its way home may be up to something else, a docking retry takes a
 # few minutes at most
 HOMEWARD_FOR = 300
@@ -97,6 +105,8 @@ KEY_ACTIONS = "actions"
 KEY_POSITION = "position"
 # whether Home Assistant needs a login of its own at the mower
 KEY_LOGIN = "login"
+# whether the mower takes an emergency stop
+KEY_STOP = "stop"
 
 # robot_state comes about once a second while ros runs, this long without it the mower counts as gone
 # even if the broker is still there. the sensors come as often, each one counts as long after it came last
@@ -136,6 +146,10 @@ class NotHeld(NotStopped):
     """It stopped, but OpenMower's own pause couldn't be set: it may set off again by itself."""
 
     key = "not_held"
+
+
+class NotConfirmed(Exception):
+    """The mower didn't confirm the emergency stop, it isn't known whether it got there."""
 
 
 class NoMower(Exception):
@@ -299,13 +313,16 @@ def _turned_down(err: aiomqtt.MqttError) -> bool:
     return isinstance(err, aiomqtt.MqttCodeError) and getattr(err.rc, "value", err.rc) in _AUTH_CODES
 
 
-def _client(host: str, port: int, username: str | None, password: str | None, timeout: float) -> aiomqtt.Client:
+def _client(
+    host: str, port: int, username: str | None, password: str | None, timeout: float, identifier: str | None = None
+) -> aiomqtt.Client:
     return aiomqtt.Client(
         host,
         port,
         username=username or None,
         password=password or None,
         timeout=timeout,
+        identifier=identifier,
     )
 
 
@@ -420,6 +437,9 @@ class Mower:
         self._emergency_reason: tuple[str | int, float] | None = None
         # the login's state as MowBite OS last told it, None from a mower that has none
         self.login: str | None = None
+        # whether it takes an emergency stop on TOPIC_STOP, told with the login's state, None until then
+        self.takes_stop: bool | None = None
+        self._emergency_stops: set[asyncio.Task[None]] = set()
         # the broker turned the username and password down the last time it was connected to
         self._login_refused = False
         # whether this connection made its call on the session topic yet (_show_up)
@@ -435,6 +455,13 @@ class Mower:
         """Whether only a login of Home Assistant's own lets it in: the broker took the connection, but without one
         nothing comes, or it turned the login down."""
         return self._login_refused or (self.login in LOGIN_ON and not self._username)
+
+    @property
+    def can_emergency_stop(self) -> bool:
+        """False only when the mower is there and doesn't take one. Without a connection it may still get there, over
+        one of its own, and otherwise it has to fail for all to see: Home Assistant drops what goes to an unavailable
+        entity without a word."""
+        return not (self._connected and self.takes_stop is False)
 
     @property
     def available(self) -> bool:
@@ -571,6 +598,90 @@ class Mower:
         failed = answer.result() if done else NotHeld if self._pause_due and self._fresh and self.idle else NotStopped
         if failed is not None:
             raise failed
+
+    async def async_emergency_stop(self) -> None:
+        """Stops the mower like STOP at the mower: it stays stopped until its emergency stop is reset. One at rest
+        only says so and may set off later. Returns once the mower answered either, else raises NotConfirmed."""
+        self.stops += 1
+        _LOGGER.info("Sending an emergency stop to %s", self.host)
+        # not cancelled with whoever asked, an automation that starts over say
+        task = asyncio.get_running_loop().create_task(self._emergency_stop())
+        self._emergency_stops.add(task)
+
+        def done(ended: asyncio.Task[None]) -> None:
+            self._emergency_stops.discard(ended)
+            if not ended.cancelled() and (err := ended.exception()) is not None:
+                _LOGGER.warning("%s didn't confirm the emergency stop: %s", self.host, err.__cause__ or err)
+
+        task.add_done_callback(done)
+        await asyncio.shield(task)
+
+    async def _emergency_stop(self) -> None:
+        async def send_here() -> None:
+            # any text stops, over the connection that's there it's the fastest
+            if self._client is not None:
+                with suppress(Exception):
+                    await self._client.publish(self._prefix + TOPIC_STOP, "{}")
+
+        # that connection may be stuck, the answer isn't held up by it
+        here = asyncio.get_running_loop().create_task(send_here())
+        try:
+            await self._confirmed_stop()
+        finally:
+            here.cancel()
+
+    async def _confirmed_stop(self) -> None:
+        """Sends it over a connection of its own until the mower answers. Without a login, so one the mower turns down
+        doesn't matter, and with a client id made up for it: the broker hands the answer only to that one. Another
+        broker may take nobody without a login, there it goes with Home Assistant's."""
+        name = f"mowbite-ha-{uuid.uuid4().hex}"
+        topic = self._prefix + TOPIC_STOP
+        payload = json.dumps({"client": name})
+        login: tuple[str | None, str | None] = (None, None)
+        until = time.monotonic() + STOP_CONFIRM
+        # kept apart from how ask ends: with the answer there, a connection that can't be closed changes nothing
+        answered = False
+
+        async def send(client: aiomqtt.Client) -> None:
+            while True:
+                with suppress(Exception):
+                    await client.publish(topic, payload)
+                await asyncio.sleep(STOP_RESEND)
+
+        async def ask() -> None:
+            nonlocal answered
+            async with _client(self.host, self._port, *login, STOP_CONNECT, identifier=name) as client:
+                await client.subscribe(f"{topic}/response/{name}")
+                sending = asyncio.get_running_loop().create_task(send(client))
+                try:
+                    async for message in client.messages:
+                        data = _json(message.payload)
+                        if isinstance(data, dict) and (data.get("stopped") is True or data.get("at_rest") is True):
+                            answered = True
+                            return
+                finally:
+                    sending.cancel()
+            raise aiomqtt.MqttError("the connection ended")
+
+        failed: Exception | None = None
+        try:
+            async with asyncio.timeout(STOP_CONFIRM):
+                # looked at here too: closing the connection can fail as the time runs out, and that ends only once
+                while time.monotonic() < until:
+                    try:
+                        await ask()
+                    except (aiomqtt.MqttError, OSError, RuntimeError, ValueError) as err:
+                        failed = err
+                    if answered:
+                        return
+                    if isinstance(failed, aiomqtt.MqttError) and _turned_down(failed) and self._username:
+                        login = (self._username, self._password) if login == (None, None) else (None, None)
+                    # the broker may be starting anew, the mower turns its login on that way
+                    await asyncio.sleep(STOP_RETRY)
+        except TimeoutError as err:
+            failed = failed or err
+        if not answered:
+            raise NotConfirmed from failed
 
     def _drop_stop(self, why: type[Exception]) -> None:
         """Whoever still waits for the stop hears that it didn't."""
@@ -861,6 +972,8 @@ class Mower:
                     self._connected_time = time.time()
                     self._login_refused = False
                     self._shown_up = False
+                    # the broker keeps what the mower says about it, it comes anew right after this
+                    self.takes_stop = None
                     self._notify_all()
                     delay = RECONNECT_MIN
                     _LOGGER.debug("Connected to %s", self.host)
@@ -1017,6 +1130,11 @@ class Mower:
             data = _json(payload)
             state = data.get("state") if isinstance(data, dict) else None
             login = state if isinstance(state, str) else None
+            # nothing readable (the broker's copy is cleared while the mower changes its login) says nothing about it
+            takes_stop = data.get("stop") is True if isinstance(data, dict) else None
+            if takes_stop != self.takes_stop:
+                self.takes_stop = takes_stop
+                self._notify(KEY_STOP)
             if login != self.login:
                 self.login = login
                 self._notify(KEY_LOGIN)

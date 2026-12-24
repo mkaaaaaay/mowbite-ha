@@ -24,6 +24,9 @@
       }
     },
     "button": {
+      "emergency_stop": {
+        "default": "mdi:alert-octagon"
+      },
       "mow_leftovers": {
         "default": "mdi:texture-box"
       },
