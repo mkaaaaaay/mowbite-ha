@@ -61,6 +61,17 @@ class Features:
         for listener in list(self._listeners):
             listener()
 
+    @callback
+    def keep_rpcs(self, methods: Iterable[str]) -> None:
+        """Of the rpcs only these, for a mower that runs something else than before."""
+        kept = {RPC + method for method in methods}
+        gone = {feature for feature in self._have if feature.startswith(RPC) and feature not in kept}
+        if not gone:
+            return
+        self._have -= gone
+        self._unsaved = True
+        self._store.async_delay_save(self._saved, 5)
+
     def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         self._listeners.append(listener)
         return lambda: self._listeners.remove(listener)

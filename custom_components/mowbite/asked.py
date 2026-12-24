@@ -56,7 +56,13 @@ class Asked:
     @callback
     def ask(self) -> None:
         self._asked_at = time.monotonic()
-        if not self._features.has(self._feature) or not self._mower.available:
+        if not self._features.has(self._feature):
+            if self.answer is not None:
+                # MowBite OS is gone from the mower, its last answer says nothing any more
+                self.answer = None
+                self._mower.notify(self._key)
+            return
+        if not self._mower.available:
             return
         if self._asking:
             # something changed while it was being asked: once more after this one

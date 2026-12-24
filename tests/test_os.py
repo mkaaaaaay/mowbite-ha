@@ -33,7 +33,7 @@ from custom_components.mowbite.events import Texts, interpret
 from custom_components.mowbite.mower import Mower, RpcError
 from custom_components.mowbite.reasons import Reasons
 
-from .conftest import ROBOT_STATE, app_status, send
+from .conftest import ACTIONS, ROBOT_STATE, app_status, send
 from .test_init import _fired
 from .test_planning import PLANNER_ANSWERS, FakeRpc, setup_mower
 
@@ -492,6 +492,201 @@ async def test_the_os_doesnt_take_a_change(hass: HomeAssistant, entry: MockConfi
         )
     assert err.value.translation_key == "app_refused"
     assert hass.states.get("number.openmower_start_from_battery_level").state == "60"
+
+
+OPENMOWER_METHODS = [*PLANNER_ANSWERS["rpc.methods"], "params.set"]
+
+
+async def came_back(hass: HomeAssistant, mower: Mower) -> None:
+    """The connection went and is there again, as after a restart of the mower."""
+    mower._connected = False
+    mower.check()
+    await hass.async_block_till_done()
+    mower._connected = True
+    send(mower, "robot_state/json", ROBOT_STATE)
+    await hass.async_block_till_done()
+
+
+async def os_mower_with_app(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> tuple[Mower, MockConfigEntry, FakeRpc]:
+    """A mower on MowBite OS, its app's container still has the schedule and the counts from before."""
+    url = "http://openmower:8082"
+    aioclient_mock.get(url + "/cgi-bin/settings", json={})
+    app_status(
+        aioclient_mock,
+        url,
+        {
+            "/version.json": '{"version": "1.4.0"}',
+            "/cgi-bin/schedule": "enabled 1\nminbattery 35\nskiprain 1\ntz CET-1\nplan 1 10:00 front\n",
+            "/cgi-bin/stats": "since 1000\ntotal 36000 5000.0 1200.0 12\nmaint blade 90 7200 0\nmaint clean 5 0 0\n",
+        },
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="OpenMower", unique_id=entry.unique_id, data=dict(entry.data), options={CONF_APP_URL: url}
+    )
+    _, get, change = schedule_rpc()
+    rpc = FakeRpc(
+        os_answers(
+            **{
+                "rpc.methods": [*OS_METHODS, "alarm.get"],
+                "schedule.get": get,
+                "schedule.set": change,
+                "stats.get": STATS,
+                "alarm.get": ALARM_TAKEN,
+            }
+        )
+    )
+    return await os_mower(hass, entry, rpc, aioclient_mock), entry, rpc
+
+
+def back_to_openmower(rpc: FakeRpc) -> None:
+    rpc.answers = {**PLANNER_ANSWERS, "rpc.methods": OPENMOWER_METHODS}
+
+
+def shown(hass: HomeAssistant) -> tuple[str, ...]:
+    return tuple(
+        hass.states.get(entity_id).state
+        for entity_id in (
+            "switch.openmower_mow_on_schedule",
+            "number.openmower_start_from_battery_level",
+            "number.openmower_blade_change_every",
+        )
+    )
+
+
+def asked_app(aioclient_mock: AiohttpClientMocker) -> bool:
+    return any("/cgi-bin/schedule" in str(call[1]) or "/cgi-bin/stats" in str(call[1]) for call in aioclient_mock.mock_calls)
+
+
+async def test_back_to_openmower(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry, no_connection: None
+) -> None:
+    """The schedule and the counts come from the app again at once and are saved there, the last alarm is gone,
+    OpenMower takes its pause and starting is free."""
+    mower, entry, rpc = await os_mower_with_app(hass, aioclient_mock, entry)
+    assert shown(hass) == ("off", "60", "60")
+    assert hass.states.get(THEFT).state == "on"
+    assert not asked_app(aioclient_mock) and not mower.takes_pause
+
+    back_to_openmower(rpc)
+    await came_back(hass, mower)
+    assert shown(hass) == ("on", "35", "90")
+    assert hass.states.get(THEFT).state == "unavailable"
+    send(mower, "actions/json", ACTIONS)
+    assert mower.takes_pause and mower.refusal(START) is None
+    features = entry.runtime_data.features
+    assert [f for f in features.seen if f.startswith("rpc:")] == sorted(f"rpc:{m}" for m in OPENMOWER_METHODS)
+    assert features.has("app:schedule")
+
+    rpc.calls.clear()
+    aioclient_mock.post("http://openmower:8082/cgi-bin/schedule", text="enabled 0\nminbattery 35\nplan 1 10:00 front\n")
+    await hass.services.async_call("switch", "turn_off", {ATTR_ENTITY_ID: "switch.openmower_mow_on_schedule"}, blocking=True)
+    assert shown(hass)[0] == "off"
+    assert not any(method.startswith("schedule.") for method, _ in rpc.calls)
+
+    # still so after a restart of Home Assistant while the mower is off
+    aioclient_mock.mock_calls.clear()
+    with patch.object(Mower, "async_rpc", AsyncMock(side_effect=TimeoutError)):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert shown(hass) == ("on", "35", "90")
+    assert entry.runtime_data.mower.takes_pause
+
+
+async def test_back_to_openmower_without_a_planner_or_the_app(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry, no_connection: None
+) -> None:
+    """Nothing MowBite OS told stays, also when neither OpenMower nor the app has something in its place. What isn't
+    an rpc is kept, and the rest is forgotten for good though nothing new came."""
+    mower, entry, rpc = await os_mower_with_app(hass, aioclient_mock, entry)
+    features, planning = entry.runtime_data.features, entry.runtime_data.planning
+    send(mower, "map/json", {"areas": [{"id": "front", "properties": {"type": "mow"}, "outline": []}]})
+    await hass.async_block_till_done()
+    assert "front" in planning.plans
+    others = [f for f in features.seen if not f.startswith("rpc:")]
+    assert any(f.startswith("action:") for f in others)
+    assert hass.states.get("select.openmower_fill_pattern").state != "unavailable" and planning.leftovers is not None
+    await features.async_flush()
+    aioclient_mock.clear_requests()
+    app_status(aioclient_mock, "http://openmower:8082")
+    aioclient_mock.get("http://openmower:8082/cgi-bin/settings", json={})
+    rpc.answers = {"rpc.methods": ["rpc.methods"]}
+    await came_back(hass, mower)
+    assert shown(hass) == ("unavailable",) * 3
+    assert hass.states.get("select.openmower_fill_pattern").state in ("unavailable", "unknown")
+    assert (planning.settings, planning.interface, planning.leftovers, planning.drive) == (None,) * 4
+    assert planning.plans == {}
+    assert features.seen == sorted([*others, "rpc:rpc.methods"])
+    with patch.object(Mower, "async_rpc", AsyncMock(side_effect=TimeoutError)):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert not entry.runtime_data.features.has("rpc:system.info")
+
+
+async def test_the_apps_schedule_is_as_old_as_its_own_answer(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry, no_connection: None
+) -> None:
+    """MowBite OS answered long ago: what the app told since stays all the same."""
+    _, entry, _ = await os_mower_with_app(hass, aioclient_mock, entry)
+    status = entry.runtime_data.status
+    for name in status._answered_at:
+        status._answered_at[name] -= app_module.AGING_AFTER + 1
+    assert "schedule" in status._answered_at
+    with patch.object(status, "_refresh"):
+        status.leave_mower()
+    status.schedule = {"enabled": "1"}
+    status._age([])
+    assert status.schedule is not None
+    await hass.async_block_till_done()
+
+
+async def test_back_to_openmower_while_home_assistant_was_off(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry, no_connection: None
+) -> None:
+    _, entry, rpc = await os_mower_with_app(hass, aioclient_mock, entry)
+    back_to_openmower(rpc)
+    with patch.object(Mower, "async_rpc", rpc):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert not asked_app(aioclient_mock)
+        mower = entry.runtime_data.mower
+        await came_back(hass, mower)
+    assert shown(hass) == ("on", "35", "90")
+    assert not entry.runtime_data.features.has("rpc:system.info")
+
+
+@pytest.mark.parametrize(
+    "methods",
+    [
+        None,
+        [],
+        # not all of it is there yet
+        ["mowing.plan"],
+        # a part of MowBite OS is gone, it's MowBite OS all the same
+        ["rpc.methods", "system.info"],
+    ],
+)
+async def test_still_mowbite_os(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    entry: MockConfigEntry,
+    no_connection: None,
+    methods: list[str] | None,
+) -> None:
+    """Without an answer, or with one that doesn't say it's OpenMower, nothing is forgotten: the app's container
+    isn't asked, what was told stays for its time."""
+    mower, entry, rpc = await os_mower_with_app(hass, aioclient_mock, entry)
+    seen = entry.runtime_data.features.seen
+    del rpc.answers["rpc.methods"]
+    if methods is not None:
+        rpc.answers["rpc.methods"] = methods
+    await came_back(hass, mower)
+    assert entry.runtime_data.features.seen == seen
+    await entry.runtime_data.status.async_refresh()
+    await hass.async_block_till_done()
+    assert shown(hass) == ("off", "60", "60") and hass.states.get(THEFT).state == "on"
+    assert not asked_app(aioclient_mock)
 
 
 def sight(**fields: object) -> dict[str, object]:

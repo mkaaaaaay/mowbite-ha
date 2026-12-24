@@ -131,6 +131,22 @@ async def test_the_newest_with_a_photo(hass: HomeAssistant, entry: MockConfigEnt
         await async_get_image(hass, PHOTO_ENTITY)
 
 
+async def test_no_photo_of_mowbite_os_on_openmower(
+    hass: HomeAssistant, entry: MockConfigEntry, no_connection: None
+) -> None:
+    rpc = FakeRpc(answers([entry_of(1, OLD, 1000)], Photos({"o1.jpg": OLD})))
+    rpc.answers["rpc.methods"].append("system.info")
+    rpc.answers["system.info"] = {"name": "mowbite-os", "api_break": 1}
+    mower = await photo_mower(hass, entry, rpc)
+    assert (await async_get_image(hass, PHOTO_ENTITY)).content == OLD
+    rpc.answers = dict(PLANNER_ANSWERS)
+    send(mower, "events/json", {"type": "BOOTED", "id": "b1"})
+    await hass.async_block_till_done()
+    assert hass.states.get(PHOTO_ENTITY).attributes.get("kind") is None
+    with pytest.raises(HomeAssistantError):
+        await async_get_image(hass, PHOTO_ENTITY)
+
+
 async def test_a_new_one_seen(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
     photos = Photos({"o1.jpg": OLD, "o2.jpg": NEW})
     rpc = FakeRpc(answers([entry_of(1, OLD, 1000)], photos))

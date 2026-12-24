@@ -608,6 +608,16 @@ class AppStatus:
         self._rpc = rpc
         self._offers = offers
 
+    @callback
+    def leave_mower(self) -> None:
+        """The mower runs OpenMower again: what MowBite OS told is gone, the app has the schedule and the counts."""
+        self.schedule = self.schedule_log = self.stats = None
+        # what comes now is as old as its own answer
+        self._answered_at.clear()
+        self._round = 0
+        self._changed()
+        self._refresh(None)
+
     async def _ask(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """One of the mower's rpcs, None when it doesn't answer."""
         if self._rpc is None:

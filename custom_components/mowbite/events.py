@@ -39,7 +39,7 @@ EVENT_TYPES = [
     # MowBite OS: its obstacle detection stopped seeing or sees again, and a job that started without it seeing
     "obstacle_sight",
     "started_without_sight",
-    # MowBite OS: the mower moved or carried off while it stood idle, the alarm cleared, its mobile connection changed
+    # MowBite OS: the mower moved or carried off from its dock, the alarm cleared, its mobile connection changed
     "alarm",
     "alarm_cleared",
     "cellular",

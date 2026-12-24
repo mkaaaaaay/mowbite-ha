@@ -54,6 +54,7 @@ MOWED_PCT_FROM = 8
 HISTORY_LIST = "events.history.list"
 # what MowBite OS says it is: its name, version and the level of its interface
 SYSTEM_INFO = "system.info"
+METHODS = "rpc.methods"
 OS_NAME = "mowbite-os"
 
 # a plan takes a while when the planner has to plan it anew, after its start it plans every area ahead first
@@ -211,6 +212,8 @@ class Planning:
         self._issue_id = f"api_mismatch_{entry.entry_id}"
         # called when the mower told what it offers
         self._hello_listeners: list[Callable[[], None]] = []
+        # called when a mower that ran MowBite OS runs OpenMower again
+        self._openmower_listeners: list[Callable[[], None]] = []
         # area id -> trimmed plan, for the map as it was when they were asked
         self.plans: dict[str, dict[str, Any]] = {}
         self._plans_for: int | None = None
@@ -278,6 +281,11 @@ class Planning:
         """Called each time the mower told what it offers."""
         self._hello_listeners.append(listener)
         return lambda: self._hello_listeners.remove(listener)
+
+    def add_openmower_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Called when a mower that ran MowBite OS runs OpenMower again, what MowBite OS offered is forgotten then."""
+        self._openmower_listeners.append(listener)
+        return lambda: self._openmower_listeners.remove(listener)
 
     @property
     def os(self) -> bool:
@@ -535,12 +543,21 @@ class Planning:
     async def _async_hello(self) -> None:
         told = False
         try:
-            methods = await self._rpc("rpc.methods")
+            methods = await self._rpc(METHODS)
             if not isinstance(methods, list):
                 return
             self.methods = {m for m in methods if isinstance(m, str)}
             self._features.add(RPC + method for method in self.methods)
             self._mower.takes_pause = self.has(RPC_SET_PARAMS) and not self.has(SYSTEM_INFO)
+            # MowBite OS always lists both of them, a list without the first one isn't complete yet
+            if self.has(METHODS) and not self.has(SYSTEM_INFO) and self._features.has(RPC + SYSTEM_INFO):
+                self._features.keep_rpcs(self.methods)
+                # its planner went with it, one of OpenMower is asked anew
+                self.settings = self.interface = self.leftovers = self.drive = None
+                self._forget_plans()
+                self.version += 1
+                for listener in list(self._openmower_listeners):
+                    listener()
             if not await self._async_system():
                 return
             # which way plans are asked depends on the planner's settings, nothing is planned before they came

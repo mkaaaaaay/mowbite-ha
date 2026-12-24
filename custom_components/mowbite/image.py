@@ -95,8 +95,8 @@ class MowbiteObstacleImage(MowbiteEntity, ImageEntity):
     def _update(self) -> None:
         item = newest(self._obstacles.answer)
         if item is None:
-            if self._obstacles.answer is not None and self._shown is not None:
-                # all of them cleared, or none has a photo any more
+            if self._shown is not None:
+                # all of them cleared, none has a photo any more, or the mower no longer runs MowBite OS
                 self._show(None, None)
                 return
         else:

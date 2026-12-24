@@ -198,8 +198,8 @@ class MowbiteAppBinarySensor(MowbiteEntity, BinarySensorEntity):
 
 
 class MowbiteAlarmSensor(MowbiteEntity, BinarySensorEntity):
-    """MowBite OS's theft alarm: on while the mower was moved or carried off as it stood idle, until it's cleared in
-    the app. Asked each time the mower comes, so an alarm from while Home Assistant wasn't there isn't missed. The
+    """MowBite OS's theft alarm: on once the mower was moved or carried off from its dock, until it's cleared in the
+    app. Asked each time the mower comes, so an alarm from while Home Assistant wasn't there isn't missed. The
     last answer stays while the mower is gone, a carried off one may not come back. Its position stays in the app"""
 
     _attr_translation_key = "alarm"

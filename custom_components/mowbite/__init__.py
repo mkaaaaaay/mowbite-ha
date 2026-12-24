@@ -175,6 +175,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> b
     planning.add_hello_listener(
         lambda: entry.async_create_background_task(hass, status.async_refresh_mower(), "mowbite status")
     )
+    planning.add_openmower_listener(status.leave_mower)
     entry.runtime_data = MowbiteData(
         mower,
         snooze,
