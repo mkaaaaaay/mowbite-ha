@@ -79,10 +79,18 @@ check('art: a real mower', real.fit === 0.72 && real.side === true && real.svg.i
 const dock = cleanArt('dock', {key: evil, real: {length: evil, pins: 0.09}, svg: '<circle r="1"/>'});
 check('art: dock', dock.real === null && !JSON.stringify(dock).includes('onerror'), JSON.stringify(dock));
 check('art: a real dock', cleanArt('dock', {real: {length: 0.62, width: 0.46, pins: 0.09}, svg: ''}).real?.length === 0.62);
+const backsIn = cleanArt('dock', {real: {length: 0.5, behind: 0.046, pins: evil}, svg: ''}).real;
+check('art: a dock the mower backs into', backsIn?.behind === 0.046 && !('pins' in backsIn) && cleanArt('dock', {real: {length: 0.5, behind: evil}, svg: ''}).real === null, JSON.stringify(backsIn));
+const {sign} = cleanArt('mower', {svg: '', sign: \`<g onclick="\${HIT}"><circle r="1"><animate attributeName="r" values="1;2" dur="1s"/></circle></g>\`});
+check('art: the charging sign', /<animate /.test(sign) && !/onclick/.test(sign), sign);
+// what 1.5.0-preview.36 writes for a group without a name keeps what's in it, cleaned
+const unnamed = cleanSvgText(\`<undefined><g onclick="\${HIT}"><undefined><path d="M0 0"/><img src="x"/></undefined></g></undefined>\`);
+check('art: an unnamed group', unnamed === '<g><path d="M0 0"/></g>', unnamed);
 const body = cleanArt('body', {width: 0.4, front: 0.4, rear: 0.2, blade: evil, bladeAhead: evil, outline: [[evil, 0], [1, 1], [0, 1]]});
 check('art: body', body && body.blade === 0 && body.bladeAhead === 0 && !body.outline, JSON.stringify(body));
 check('art: no body', cleanArt('body', {width: evil, front: 1, rear: 1}) === null && cleanArt('body', evil) === null);
 check('art: no object', cleanArt('mower', evil) === null);
+check('art: the weather on the lawn', cleanArt('life', {weather: 'snow'}).weather === 'snow' && cleanArt('life', {weather: evil}).weather === null);
 const life = cleanArt('life', {lawn: \`<desc><!--><img src="x" onerror="\${HIT}"/>--></desc><path d="M0 0"/>\`, covers: [{cx: evil, cy: 1, r: 1}]});
 check('art: life', !/img|<!/.test(life.lawn) && life.covers.length === 0, JSON.stringify(life));
 
@@ -123,8 +131,72 @@ check('docks: a real station', stations.length === 1 && stations[0].includes('ro
 map.dockIcon = {asked: '', svg: '<circle r="1"/>', real: {length: evil, pins: 0.09}};
 stations = docks([{position: {x: 1, y: 2}, heading: 0}]);
 check('docks: sizes that are no numbers', stations.length === 1 && !stations[0].includes('rotate') && !html(), stations);
+map.dockIcon = {real: {length: 0.5, behind: 0.1}, svg: '<circle r="1"/>'};
+stations = docks([{position: {x: 1, y: 2}, heading: Math.PI / 2}]);
+check('docks: one the mower backs into', /translate\\(1(\\.0+\\d*)? -2\\.1\\) rotate\\(-90\\)/.test(stations[0]), stations);
 docks(evil);
 check('docks: no list', map.docks.children.length === 0);
+
+// the icons move only while there's something to see
+const asked = [];
+const until = async (is) => {
+  for (let n = 0; n < 100 && !is(); n++) await new Promise((resolve) => setTimeout(resolve, 10));
+};
+map.box = {width: 400, height: 300};
+map.setArt({
+  id: 'test',
+  call: async (op, ...args) => {
+    asked.push([op, ...args]);
+    if (op === 'mower') return cleanArt(op, {side: true, upright: true, svg: '<path class="art" d="M0 0"/>', sign: args[1].charging ? '<circle class="sign" r="1"/>' : ''});
+    if (op === 'dock') return cleanArt(op, {svg: '<circle class="dockArt" r="1"/>'});
+    return null;
+  },
+});
+const doing = (more) => map.setDoing({live: true, speed: 0, charging: false, awaited: false, ...more});
+docks([{position: {x: 1, y: 2}, heading: 0}]);
+map.setPose({x: 1, y: 2, heading: Math.PI}, false);
+await until(() => map.pose);
+doing({charging: true});
+await until(() => map.sign.querySelector('.sign'));
+const turnOf = () => map.mower.querySelector('.turn').style.transform;
+check('icons: the charging sign beside a figure that looks away from it', map.sign.querySelector('.sign') && turnOf() === 'scaleX(1)', turnOf());
+check('icons: on the charger they move a moment', !map.mowerSvg.animationsPaused() && map.restTimer);
+map.restIcons();
+check('icons: then they rest', map.mowerSvg.animationsPaused() && map.mowerSvg.getCurrentTime() === REST_AFTER, map.mowerSvg.getCurrentTime());
+doing({speed: 0.32});
+check('icons: driving they move', !map.mowerSvg.animationsPaused() && map.speed === 0.3 && !map.sign.firstChild, map.speed);
+await until(() => map.mower.querySelector('.art'));
+const walking = map.mower.firstElementChild;
+doing({speed: 0.36});
+check('icons: about the same speed is the same drawing', map.speed === 0.3 && map.mower.firstElementChild === walking);
+doing({speed: 0.6});
+check('icons: the one there stays until the next came', map.speed === 0.6 && map.mower.firstElementChild === walking);
+doing({speed: 0.6, live: false});
+check('icons: without news from the mower they rest', map.mowerSvg.animationsPaused() && map.speed === 0);
+doing({speed: 0.3, awaited: true});
+await until(() => map.dockSvg.querySelector('.dock'));
+const dockThere = map.dockSvg.querySelector('.dock');
+map.setView({x: -5, y: -5, w: 10, h: 10});
+check('icons: zooming keeps the dock and only places it anew', map.dockSvg.querySelector('.dock') === dockThere && /scale/.test(dockThere.getAttribute('transform')));
+check('icons: the dock moves in a layer of its own', map.dockSvg.querySelector('.dock') && map.dockSvg.style.display === '' && asked.some(([op, , o]) => op === 'dock' && o?.awaited === true));
+map.setLight(true);
+await until(() => !map.dockSvg.querySelector('.dock'));
+check('icons: on a light card all stand still', map.mowerSvg.animationsPaused() && !map.dockSvg.querySelector('.dock') && map.dockSvg.style.display === 'none' && map.docks.children.length === 1);
+map.setLight(false);
+check('icons: and move again without', !map.mowerSvg.animationsPaused());
+map.seen = false;
+map.onStill();
+await until(() => !map.dockSvg.querySelector('.dock'));
+check('icons: scrolled out of sight they rest, the dock too', map.mowerSvg.animationsPaused() && !map.dockSvg.querySelector('.dock'));
+map.seen = true;
+map.onStill();
+check('icons: and move again in sight', !map.mowerSvg.animationsPaused());
+map.box = {width: 0, height: 0};
+map.onStill();
+await until(() => !map.dockSvg.querySelector('.dock'));
+check('icons: of a map not shown they rest, the dock too', map.mowerSvg.animationsPaused() && !map.dockSvg.querySelector('.dock'));
+map.setDoing({live: false, speed: 0, charging: false, awaited: false});
+map.setArt(null);
 
 // a mower icon whose fit is no number
 map.mowerIcons.set('', {meta: {fit: evil, side: evil, upright: false}, drawings: new Map()});

@@ -1,5 +1,5 @@
 {
-  "source": "MowBite v1.4.0-beta.10",
+  "source": "MowBite v1.5.0-preview.37",
   "models": [
     {
       "key": "yf-nx",
@@ -42,10 +42,10 @@
       "label": "Airseekers Tron",
       "sizes": {
         "width": 0.47,
-        "front": 0.54,
-        "rear": 0.178,
-        "blade": 0.22,
-        "bladeAhead": 0.16,
+        "front": 0.6,
+        "rear": 0.12,
+        "blade": 0.281,
+        "bladeAhead": 0.23,
         "bladeOffset": 0
       }
     }

@@ -298,11 +298,13 @@ function artOps(art) {
     api: () => art.ART_API,
     mower(key, o) {
       const icon = art.mowerIcon(key);
-      return {key: icon.key, fit: icon.fit, side: icon.side, upright: icon.upright, svg: icon.draw(o)};
+      // beside a mower on the charger (ART_API 5)
+      const sign = o.charging && art.chargingSign ? art.chargingSign(icon.upright) : '';
+      return {key: icon.key, fit: icon.fit, side: icon.side, upright: icon.upright, svg: icon.draw(o), sign};
     },
-    dock(key) {
+    dock(key, o) {
       const icon = art.dockIcon(key);
-      return {key: icon.key, real: icon.real, svg: icon.draw()};
+      return {key: icon.key, real: icon.real, svg: icon.draw(o)};
     },
     body: (sizes, keepRectangle) => art.sizesBody(sizes, keepRectangle) ?? null,
     // the garden's life (ART_API 2): its layers as svg text in MowBite's order, null with none of it on. what's as it
@@ -579,11 +581,9 @@ function cleanArt(op, result) {
   if (!result || typeof result !== 'object') return null;
   const out = JSON.parse(JSON.stringify(result));
   // next to the svg only numbers and yes or no: the card works out transforms with them
-  if (op === 'mower') return {fit: finite(out.fit) ? out.fit : null, side: out.side === true, upright: out.upright === true, svg: cleanSvg(out.svg)};
-  if (op === 'dock') {
-    const real = finite(out.real?.length, out.real?.pins) ? {length: out.real.length, pins: out.real.pins} : null;
-    return {real, svg: cleanSvg(out.svg)};
-  }
+  if (op === 'mower')
+    return {fit: finite(out.fit) ? out.fit : null, side: out.side === true, upright: out.upright === true, svg: cleanSvg(out.svg), sign: cleanSvg(out.sign)};
+  if (op === 'dock') return {real: cleanStation(out.real), svg: cleanSvg(out.svg)};
   if (op === 'body') return bodyFrom(out);
   if (op === 'areas') {
     out.grid = out.grid === true;
@@ -595,9 +595,21 @@ function cleanArt(op, result) {
   }
   if (op === 'life') {
     for (const key of ['defs', 'lawn', 'things', 'stones', 'sky', 'canopies']) out[key] = cleanSvg(out[key]);
+    out.weather = LAWN_WEATHER.has(out.weather) ? out.weather : null;
     out.covers = cleanCovers(out.covers);
   }
   return out;
+}
+
+// what lies on the garden's lawn (ART_API 4), the lines over it change their colors with it
+const LAWN_WEATHER = new Set(['snow', 'wet', 'frost']);
+
+// a real station (m): how long it is, and its contacts from its front (pins) or its middle behind the point of a mower
+// that backs in (behind, ART_API 5)
+function cleanStation(real) {
+  if (!finite(real?.length) || real.length <= 0) return null;
+  if (finite(real.behind)) return {length: real.length, behind: real.behind};
+  return finite(real.pins) ? {length: real.length, pins: real.pins} : null;
 }
 
 // where the garden's things over the mower hide it: circles {cx, cy, r}, or in a thing's own shape the turned corners
@@ -651,6 +663,12 @@ function cleanSvgText(text) {
   const root = doc.documentElement;
   if (root.nodeName !== 'svg' || doc.getElementsByTagName('parsererror').length) return '';
   for (const el of [...root.querySelectorAll('*')]) {
+    // MowBite 1.5.0-preview.36 and 37 write a group without a name of its own as <undefined> (the crowns), what's in it
+    // is looked at like the rest
+    if (el.localName === 'undefined') {
+      el.replaceWith(...el.childNodes);
+      continue;
+    }
     const animation = el.localName === 'animate' || el.localName === 'animateTransform';
     if (!SVG_ALLOWED.has(el.localName) || el.namespaceURI !== svgNS || el.prefix || (animation && !SVG_ANIMATED.has(el.getAttribute('attributeName')))) {
       el.remove();
@@ -679,8 +697,9 @@ function cleanSvgText(text) {
 }
 
 // per mower: the pictures it draws with, the mower's own once its MowBite serves pictures this card knows (ART_API 1,
-// 2 with the garden's life), else the ones that came with the integration
-const ART_APIS = [1, 2, 3];
+// 2 with the garden's life, 4 with the weather on its lawn, 5 with icons that move), else the ones that came with the
+// integration
+const ART_APIS = [1, 2, 3, 4, 5];
 // how long a card waits for the mower's own pictures before it draws with the integration's (ms)
 const ART_WAIT = 8000;
 const mowerArt = new Map();
@@ -753,6 +772,16 @@ const IDLE_DRIVES = {DRIVING: 'Driving', CALIBRATING: 'Calibration drive', SETUP
 const readable = (state) => String(state ?? '').toLowerCase().replace(/_/g, ' ');
 // volts on the charging contacts above which the mower counts as in the dock, the mower's own rule (as lawn_mower.py)
 const DOCK_VOLTS = 5;
+// an icon moves a little even while the mower stands (it breathes, the sign on the charger pulses), but only for this
+// long (s), at this moment of theirs none of them blinks (the app's MowerMarker)
+const REST_AFTER = 11;
+const LESS_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
+// the speed an icon shows (m/s): a step is kept until the mower is clearly at another one, so its icon isn't drawn
+// again with every position (the app's iconArt)
+const speedStep = (step, speed) => {
+  if (speed <= 0.05) return 0;
+  return step && Math.abs(speed - step) < 0.07 ? step : Math.round(speed * 10) / 10;
+};
 // half the mower's length, m, when the app draws it at its real size
 const MOWER_SIZE = 0.4;
 // icons that don't grow with the map are this many pixels, times the size set in the app
@@ -1022,6 +1051,42 @@ const MAP_STYLE = `
   .garden .swath path.swathEnd {
     fill: #e9f6c9;
     fill-opacity: 0.2;
+  }
+
+  /* the weather on the lawn, from here on as in the app until mowbite-app.js is built from an app that has it: light
+     lines get lost on frost and even more on snow */
+  .garden[data-weather='frost'] .planTodo {
+    stroke-opacity: 0.62;
+  }
+
+  .garden[data-weather='snow'] .planTodo {
+    stroke: #24465f;
+    stroke-opacity: 0.62;
+  }
+
+  .garden[data-weather='snow'] .realEdge {
+    stroke: #4c6178;
+    stroke-opacity: 0.8;
+  }
+
+  .garden[data-weather='snow'] .track,
+  .garden[data-weather='snow'] .transit {
+    stroke: #3f9a2e;
+    stroke-opacity: 0.85;
+  }
+
+  /* a crown once more in the light's color */
+  .crownLight [fill]:not([fill='none']),
+  .crownLight [style*='fill'] {
+    fill: currentColor !important;
+  }
+
+  .crownLight [stroke]:not([stroke='none']) {
+    stroke: currentColor !important;
+  }
+
+  .crownLight [data-halo] {
+    display: none;
   }
 
   /* left uncut in the last job */
@@ -1375,9 +1440,10 @@ const listOf = (v) => (Array.isArray(v) ? v : []);
 
 // sets an element's svg only when it changed: what stays as it was isn't painted again
 function setSvg(el, svg) {
-  if (el.svgText === svg) return;
+  if (el.svgText === svg) return false;
   el.svgText = svg;
   el.innerHTML = svg;
+  return true;
 }
 
 // like setSvg, keeping the children that stayed the same: of the cut lawn only the piece that grew is painted again
@@ -1422,8 +1488,9 @@ class MowbiteMap {
       </svg>
       ${layer('lawnLayer', ['lawn'])}
       ${layer('groundOver', ['areasOver', 'docks', 'edges', 'leftovers'])}
+      ${layer('dockLayer', [])}
       ${layer('live', ['plan', 'swath', 'tracks', 'tight'])}
-      ${layer('mowerLayer', ['mowerBodyLayer', 'mowerIcon', 'mowerTop'])}
+      ${layer('mowerLayer', ['mowerBodyLayer', 'mowerIcon', 'mowerTop', 'mowerSign'])}
       ${layer('crowns', ['overLayer'])}
       ${layer('under', ['underLayer'])}
       <div class="zoomButtons">
@@ -1439,6 +1506,9 @@ class MowbiteMap {
     this.lawn = section.querySelector('.lawn');
     this.areasOver = section.querySelector('.areasOver');
     this.docks = section.querySelector('.docks');
+    // a dock that moves is drawn in a layer of its own, else the garden under it would be rastered with every frame
+    this.dockSvg = section.querySelector('svg.dockLayer');
+    this.dockSvg.style.display = 'none';
     this.edges = section.querySelector('.edges');
     this.tracks = section.querySelector('.tracks');
     this.planLayer = section.querySelector('.plan');
@@ -1450,6 +1520,8 @@ class MowbiteMap {
     this.bodyLayer = section.querySelector('.mowerBodyLayer');
     this.mower = section.querySelector('.mowerIcon');
     this.top = section.querySelector('.mowerTop');
+    this.sign = section.querySelector('.mowerSign');
+    this.mowerSvg = section.querySelector('svg.mowerLayer');
     // the garden's crowns and parasols over the mower, and its outline where they hide it (the app's covers)
     this.overLayer = section.querySelector('.overLayer');
     this.underLayer = section.querySelector('.underLayer');
@@ -1479,9 +1551,26 @@ class MowbiteMap {
     this.follow = false;
     this.pose = null;
     this.emergency = false;
-    // which way a side view faces, and how fast the mower drives (m/s, for the icons that walk)
+    // which way a side view faces, how fast the mower drives (m/s, in steps for the icons that walk), whether it's on
+    // the charger and whether it's on its way to the dock, their icons show it
     this.facing = 1;
     this.speed = 0;
+    this.live = false;
+    this.seen = true;
+    this.charging = false;
+    this.awaited = false;
+    // what the icons' motion was last set for (moveIcons)
+    this.motion = null;
+    this.onStill = () => {
+      this.drawDocks();
+      this.drawMower();
+    };
+    LESS_MOTION.addEventListener('change', this.onStill);
+    this.sight = new IntersectionObserver((entries) => {
+      this.seen = entries[entries.length - 1].isIntersecting;
+      this.onStill();
+    });
+    this.sight.observe(section);
     // the app's map style: plain or garden, the pictures picked per area, keep the rectangle over a model's outline
     this.look = {style: null, looks: {}};
     this.uid = 'mb' + Math.random().toString(36).slice(2, 8);
@@ -1530,6 +1619,10 @@ class MowbiteMap {
   destroy() {
     this.destroyed = true;
     clearTimeout(this.gardenTimer);
+    clearTimeout(this.restTimer);
+    this.mowerSvg.pauseAnimations();
+    LESS_MOTION.removeEventListener('change', this.onStill);
+    this.sight.disconnect();
     this.resize.disconnect();
     cancelAnimationFrame(this.frame);
     this.frame = 0;
@@ -1574,8 +1667,47 @@ class MowbiteMap {
     this.drawAreas();
   }
 
-  setSpeed(speed) {
-    this.speed = speed;
+  // what its icon and the dock's show, nothing without news from it (live): how fast it drives, on the charger, on its
+  // way to the dock
+  setDoing({live, speed, charging, awaited}) {
+    const doing = {live, speed: live ? speedStep(this.speed, speed) : 0, charging: live && charging, awaited};
+    if (Object.entries(doing).every(([key, value]) => this[key] === value)) return;
+    Object.assign(this, doing);
+    this.drawMower();
+    this.drawDocks();
+  }
+
+  // an old tablet's light card and who asked their device for less motion get icons that stand still
+  get still() {
+    return this.light || LESS_MOTION.matches;
+  }
+
+  // the icons move by svg animations, and the browser draws every frame for them, also of a map that isn't shown or
+  // scrolled out of sight: only while there's something to see and the mower tells what it does
+  get moves() {
+    return this.live && this.seen && !!this.box?.width && !this.still;
+  }
+
+  // a mower at rest (it charges for hours) moves only a moment. drawn: something in its layer is new
+  moveIcons(drawn) {
+    const idle = !this.speed && !this.pose?.blades && !this.emergency;
+    const motion = this.moves ? [idle, this.charging, this.icons.mower].join('|') : 'off';
+    if (motion === this.motion) {
+      // what's new at rest stands at the same moment
+      if (drawn && this.mowerSvg.animationsPaused()) this.restIcons();
+      return;
+    }
+    this.motion = motion;
+    clearTimeout(this.restTimer);
+    if (motion === 'off') return this.restIcons();
+    this.mowerSvg.setCurrentTime(0);
+    this.mowerSvg.unpauseAnimations();
+    if (idle) this.restTimer = setTimeout(() => this.restIcons(), REST_AFTER * 1000);
+  }
+
+  restIcons() {
+    this.mowerSvg.pauseAnimations();
+    this.mowerSvg.setCurrentTime(REST_AFTER);
   }
 
   // what the garden's life goes by besides the map (the app's LifeInput): settings.garden, the place on earth, the
@@ -1656,7 +1788,11 @@ class MowbiteMap {
       const edges = art?.edges;
       const isGarden = garden && !!art;
       // the garden's colors on every layer, its paving under the ground
-      for (const svg of this.svgs) svg.classList.toggle('garden', isGarden);
+      for (const svg of this.svgs) {
+        svg.classList.toggle('garden', isGarden);
+        // the lines' colors go by what lies on the lawn
+        svg.dataset.weather = life?.weather ?? '';
+      }
       // the page shows a little through the garden's paving, like in the app
       this.section.classList.toggle('gardenMap', isGarden);
       // the real edges in metres (the card's own loop) or in the 400 square (the app's garden)
@@ -1896,7 +2032,9 @@ class MowbiteMap {
   }
 
   setLight(light) {
+    if (light === this.light) return;
     this.light = light;
+    this.onStill();
   }
 
   // the strip anew, along the whole track
@@ -2088,51 +2226,60 @@ class MowbiteMap {
   drawDocks() {
     if (!this.view) return;
     const k = this.k;
-    const key = this.icons.dock ?? '';
+    // it moves while the mower is on its way to it
+    const awaited = this.awaited && this.moves;
+    const key = `${this.icons.dock ?? ''}|${awaited}`;
     if (this.art && this.dockIcon?.asked !== key) {
-      this.dockIcon = {asked: key};
+      // the one drawn stays until the other came
+      this.dockIcon = {...this.dockIcon, asked: key};
       this.art
-        .call('dock', key)
+        .call('dock', this.icons.dock ?? '', {awaited})
         .then((icon) => {
           if (this.dockIcon?.asked !== key) return;
-          this.dockIcon = {asked: key, ...icon};
+          this.dockIcon = {asked: key, awaited, ...icon};
           this.drawDocks();
         })
         .catch(() => {});
     }
+    const moves = !!this.dockIcon?.awaited;
+    if (moves !== (this.docks.parentNode === this.dockSvg)) {
+      if (moves) this.dockSvg.appendChild(this.docks);
+      else this.edges.before(this.docks);
+      this.dockSvg.style.display = moves ? '' : 'none';
+    }
     const icon = this.dockIcon?.svg !== undefined ? this.dockIcon : FALLBACK_DOCK;
     const size = this.icons.dockSize ?? 1;
     const drawn = icon.svg ?? icon.draw();
-    const real = finite(icon.real?.length, icon.real?.pins) ? icon.real : null;
-    this.docks.textContent = '';
+    const real = cleanStation(icon.real);
+    const places = [];
     for (const station of listOf(this.map?.docking_stations)) {
       const at = station?.position;
       const heading = station?.heading ?? 0;
       if (!finite(at?.x, at?.y, heading)) continue;
       let transform = `translate(${at.x} ${-at.y}) scale(${(ICON_PX * size) / k})`;
       if (real) {
-        // a real station at its real size under the docked mower, its pins at the mower's front (as big as the
-        // other icons at least)
-        const {length, pins} = real;
-        const ahead = (this.body?.front ?? 0.43) + pins - length / 2;
+        // a real station at its real size under the docked mower, its pins at the mower's front or behind a mower that
+        // backs in (as big as the other icons at least). the station's heading is the way onto the contacts either way
+        const {length} = real;
+        const ahead = real.behind ?? (this.body?.front ?? 0.43) + real.pins - length / 2;
         const x = at.x + Math.cos(heading) * ahead;
         const y = at.y + Math.sin(heading) * ahead;
         const half = Math.max(length / 2, (ICON_PX * size) / k);
         transform = `translate(${x} ${-y}) rotate(${(-heading * 180) / Math.PI}) scale(${half})`;
       }
-      const el = document.createElementNS(svgNS, 'g');
-      el.setAttribute('class', 'dock');
-      el.setAttribute('transform', transform);
-      el.innerHTML = drawn;
-      this.docks.appendChild(el);
+      places.push(transform);
     }
+    // only their places change with the zoom
+    setSvg(this.docks, places.map(() => `<g class="dock">${drawn}</g>`).join(''));
+    places.forEach((transform, i) => this.docks.children[i].setAttribute('transform', transform));
   }
 
   drawMower() {
     const pose = this.pose;
     if (!pose || !this.view) {
       if (this.mower.firstChild) this.mower.innerHTML = '';
-      this.mower.dataset.key = '';
+      this.mower.dataset.key = this.mower.dataset.icon = '';
+      setSvg(this.sign, '');
       if (this.bodyLayer.firstChild) this.bodyLayer.innerHTML = '';
       this.underSvg.style.display = 'none';
       this.drawBlade(null);
@@ -2176,53 +2323,57 @@ class MowbiteMap {
       this.bodyLayer.innerHTML = '';
     }
 
-    // a real mower from above lies exactly on its body, other icons the same size on screen as the dock or at their
-    // real size (never smaller than a few pixels), in the middle of the body with the sizes set
+    // the same size on screen as the dock, or its real size (never smaller than a few pixels) in the middle of the body
+    // with the sizes set. a real mower from above lies exactly on its body then
     const fit = finite(icon.fit) ? icon.fit : null;
-    const onBody = !!(fit && shape);
-    // a figure's legs and a pushed mower walk with the speed, a tenth of a m/s is close enough
-    const speed = Math.round((this.speed ?? 0) * 10) / 10;
-    const blades = !!pose.blades;
-    const look = `${this.emergency}|${speed}|${blades}`;
-    const drawing = this.mowerDrawing(look, {speed, emergency: this.emergency, blades});
-    const key = `${this.icons.mower}|${look}|${onBody}|${drawing ? 'art' : ''}`;
-    if (this.mower.dataset.key !== key) {
-      const drawn = drawing ?? FALLBACK_MOWER.draw();
+    const real = this.icons.mowerRealSize ? shape : null;
+    const onBody = !!(fit && real);
+    const realSize = real ? (body.front + body.rear) / 2 : MOWER_SIZE;
+    const base = this.icons.mowerRealSize ? Math.max(realSize, 7 / k) : ICON_PX / k;
+    const size = base * (real ? 1 : (this.icons.mowerSize ?? 1));
+    const at = real ? real.middle : pose;
+    const {emergency, charging} = this;
+    // one that stands still looks the same at any speed
+    const speed = this.still && this.speed ? 0.3 : this.speed;
+    // how long it is on screen: a small one is drawn simpler, in steps, so zooming doesn't draw it again all the time
+    const px = Math.min(100, Math.floor((2 * size * k) / 20) * 20);
+    const look = {speed, emergency, blades: !!pose.blades, charging, px};
+    const drawing = this.mowerDrawing(look);
+    const kind = `${this.icons.mower}|${onBody}`;
+    const key = `${kind}|${JSON.stringify(look)}|${drawing ? 'art' : ''}`;
+    // while a drawing is asked the one there stays
+    const fresh = this.mower.dataset.key !== key && (drawing || this.mower.dataset.icon !== kind);
+    if (fresh) {
+      const drawn = drawing?.svg ?? FALLBACK_MOWER.draw();
       // a side view heading left would stand on its head, mirrored it keeps its feet on the ground, a figure only
       // looks left or right: turned by css, so it turns around instead of flipping over at once
       const inner = onBody ? drawn : fit ? `<g transform="scale(1 ${fit})">${drawn}</g>` : drawn;
       this.mower.innerHTML = `<g class="mower"><g class="turn">${inner}</g></g>`;
       this.mower.dataset.key = key;
+      this.mower.dataset.icon = drawing ? kind : '';
     }
-    const turn = onBody || !icon.side ? '' : icon.upright ? `scaleX(${this.facing})` : `scaleY(${this.facing})`;
+    // a figure on the charger looks away from the sign beside it
+    const turn = onBody || !icon.side ? '' : icon.upright ? `scaleX(${charging ? 1 : this.facing})` : `scaleY(${this.facing})`;
     const turnEl = this.mower.firstElementChild.firstElementChild;
     if (turnEl.style.transform !== turn) turnEl.style.transform = turn;
-    let transform;
-    if (onBody) {
-      transform = `translate(${shape.middle.x} ${-shape.middle.y}) rotate(${deg}) scale(${(body.front + body.rear) / 2} ${body.width / 2})`;
-    } else if (icon.upright) {
-      // a figure isn't turned with the heading at all, it stands upright at the mower
-      const at = this.icons.mowerRealSize && shape ? shape.middle : pose;
-      const realSize = this.icons.mowerRealSize && shape ? (body.front + body.rear) / 2 : MOWER_SIZE;
-      const base = this.icons.mowerRealSize ? Math.max(realSize, 7 / k) : ICON_PX / k;
-      const size = base * (this.icons.mowerRealSize && shape ? 1 : (this.icons.mowerSize ?? 1));
-      transform = `translate(${at.x} ${-at.y}) scale(${size})`;
-    } else {
-      const real = this.icons.mowerRealSize ? shape : null;
-      const at = real ? real.middle : pose;
-      const realSize = real ? (body.front + body.rear) / 2 : MOWER_SIZE;
-      const base = this.icons.mowerRealSize ? Math.max(realSize, 7 / k) : ICON_PX / k;
-      const size = base * (real ? 1 : (this.icons.mowerSize ?? 1));
-      transform = `translate(${at.x} ${-at.y}) rotate(${deg}) scale(${size})`;
-    }
-    this.mower.firstElementChild.setAttribute('transform', transform);
+    // a figure isn't turned with the heading at all, it stands upright at the mower
+    const place = `translate(${at.x} ${-at.y})`;
+    const turned = icon.upright && !onBody ? '' : ` rotate(${deg})`;
+    const wide = onBody ? ` ${(size * body.width) / 2 / realSize}` : '';
+    this.mower.firstElementChild.setAttribute('transform', `${place}${turned} scale(${size}${wide})`);
     this.drawBlade(shape, k);
+    // beside a mower on the charger, never turned with it. the one there stays while a drawing is asked
+    const sign = charging && !emergency ? drawing?.sign : '';
+    const signed = sign !== undefined && setSvg(this.sign, sign && `<g class="mower">${sign}</g>`);
+    this.sign.firstElementChild?.setAttribute('transform', `${place} scale(${size})`);
+    this.moveIcons(fresh || signed);
   }
 
-  // the mower's icon as the pictures draw it for how it looks now (emergency, speed, blades), asked once and kept.
-  // null while it's being asked, it's drawn again when it came
-  mowerDrawing(look, o) {
+  // the mower's icon and the sign beside it as the pictures draw them for how it looks now, asked once and kept. null
+  // while it's being asked, it's drawn again when it came
+  mowerDrawing(o) {
     if (!this.art) return null;
+    const look = JSON.stringify(o);
     const key = this.icons.mower ?? '';
     let icon = this.mowerIcons.get(key);
     if (!icon) this.mowerIcons.set(key, (icon = {meta: null, drawings: new Map()}));
@@ -2232,8 +2383,7 @@ class MowbiteMap {
       .call('mower', key, o)
       .then((drawn) => {
         icon.meta = {fit: finite(drawn.fit) ? drawn.fit : null, side: !!drawn.side, upright: !!drawn.upright};
-        icon.drawings.set(look, drawn.svg);
-        this.mower.dataset.key = '';
+        icon.drawings.set(look, {svg: drawn.svg, sign: drawn.sign});
         this.drawMower();
       })
       .catch(() => icon.drawings.delete(look));
@@ -2914,10 +3064,7 @@ class MowbiteCard extends HTMLElement {
         this._map?.setLook(this._look());
       });
     }
-    this._drawing(() => {
-      this._updateBody();
-      this._map?.setSpeed(this._speed);
-    });
+    this._drawing(() => this._updateBody());
     if ('planning' in data) {
       this._planning = data.planning;
       this._drawing(() => {
@@ -3553,6 +3700,7 @@ class MowbiteCard extends HTMLElement {
         if (appeared) this._map.refresh();
         if (follow) this._map.setFollow(driving);
         this._map.setLight(this._config.blur === false);
+        this._map.setDoing({live, speed: this._speed, charging: !!state.is_charging, awaited: current === 'DOCKING' && !emergency});
         const pose = data.position ?? state.pose;
         this._map.setPose(pose && finite(pose.x, pose.y) ? {...pose, heading: finite(pose.heading) ? pose.heading : 0} : null, emergency);
         this._map.setTodo(progress?.todo ?? null);

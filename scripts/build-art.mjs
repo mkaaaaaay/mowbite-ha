@@ -2,7 +2,7 @@
 // does. The app's TSX for React is compiled with the app's TypeScript and a tiny runtime that turns JSX into SVG
 // strings, its modules are bundled by a small loader.
 //
-//   node scripts/build-art.mjs <path to the MowBite repo>
+//   node scripts/build-art.mjs <path to the MowBite repo> [mowbite-art.js|mowbite-app.js]
 //
 // - mowbite-art.js: the map's pictures (mowers, docks, the garden style, the real edges). Only drawing, nothing
 //   outside of it, the same file the app's container serves (/mowbite-art.js)
@@ -11,7 +11,7 @@
 // - mower_models.json: the app's table of mower models (their names and sizes) for the integration's options, the app
 //   is the only place it's kept
 //
-// Run it again after the app changed. What it builds keeps the license of the app version it comes from.
+// Run it again after the app changed, with a file's name only that one (the models come with the pictures). What it builds keeps the license of the app version it comes from.
 
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
@@ -20,10 +20,12 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const app = path.resolve(process.argv[2] ?? '');
-if (!fs.existsSync(path.join(app, 'src/components/mapIcons.tsx'))) {
-  console.error('usage: node scripts/build-art.mjs <path to the MowBite repo>');
+const only = process.argv[3];
+const usage = () => {
+  console.error('usage: node scripts/build-art.mjs <path to the MowBite repo> [mowbite-art.js|mowbite-app.js]');
   process.exit(1);
-}
+};
+if (!fs.existsSync(path.join(app, 'src/components/mapIcons.tsx'))) usage();
 const ts = createRequire(path.join(app, 'package.json'))('typescript');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const frontend = path.join(here, '..', 'custom_components/mowbite/frontend');
@@ -33,7 +35,7 @@ const CLIPPER = 'node_modules/clipper-lib/clipper.js';
 // what both need that only the app's pages use
 const COMMON_STUBS = {
   react:
-    'module.exports = {useId, useEffect() {}, useMemo: (f) => f(), useState: (v) => [v, () => {}], useRef: (v) => ({current: v}), useSyncExternalStore: (s, get) => get(), memo: (f) => f};',
+    'module.exports = {Fragment: __Fragment, isValidElement: () => false, useId, useEffect() {}, useMemo: (f) => f(), useState: (v) => [v, () => {}], useRef: (v) => ({current: v}), useSyncExternalStore: (s, get, server) => (server ?? get)(), memo: (f) => f};',
   'react-dom': 'module.exports = {createPortal: () => null};',
   '@/hooks/useMowerMap': 'module.exports = {};',
   '@/lib/native': 'module.exports = {isApp: () => false};',
@@ -46,17 +48,23 @@ const COMMON_STUBS = {
 const BUNDLES = [
   {
     out: 'mowbite-art.js',
+    models: true,
     exports: 'art-exports.js',
     modules: {
       '@/components/mapIcons': 'src/components/mapIcons.tsx',
+      '@/components/mapSigns': 'src/components/mapSigns.tsx',
+      '@/components/mapAnimals': 'src/components/mapAnimals.tsx',
+      '@/components/iconArt': 'src/components/iconArt.tsx',
       '@/components/openmowerArt': 'src/components/openmowerArt.ts',
       '@/components/gardenPictures': 'src/components/gardenPictures.tsx',
       '@/components/gardenLook': 'src/components/gardenLook.tsx',
       '@/components/gardenLife': 'src/components/gardenLife.tsx',
+      '@/components/gardenWeather': 'src/components/gardenWeather.tsx',
       '@/lib/geometry': 'src/lib/geometry.ts',
       '@/lib/mowStripes': 'src/lib/mowStripes.ts',
       '@/lib/mowerBody': 'src/lib/mowerBody.ts',
       '@/lib/sun': 'src/lib/sun.ts',
+      '@/lib/weatherCodes': 'src/lib/weatherCodes.ts',
       // the real edges' polygon clipping (Boost Software License)
       'clipper-lib': CLIPPER,
     },
@@ -67,7 +75,12 @@ const BUNDLES = [
       '@/lib/i18n': 'module.exports = {tr: (s) => s};',
       '@/lib/mowers': 'module.exports = {apiBase: () => ""};',
       '@/lib/openmower': 'module.exports = {RPC: {}};',
-      '@/lib/rpc': 'module.exports = {callRpc: async () => null, isMissingMethod: () => true, rpcMethods: async () => []};',
+      '@/lib/rpc':
+        'module.exports = {callRpc: async () => null, callCommand: async () => null, isMissingMethod: () => true, methodsUnknown: () => true, rpcMethods: async () => [], RpcError: class extends Error {}};',
+      '@/lib/mqttClient': 'module.exports = {getMqttClient: () => ({once() {}, off() {}})};',
+      '@/lib/mowerOs': 'module.exports = {isMowbiteOs: () => false, systemInfo: async () => null};',
+      '@/lib/plannerProgress': 'module.exports = {askPlan: async () => null};',
+      '@/components/RemoteStop': 'module.exports = {__esModule: true, default: () => null};',
     },
   },
   {
@@ -105,6 +118,9 @@ const BUNDLES = [
     css: {from: ['src/app/globals.css', 'src/app/page.module.css', 'src/components/MapView.module.css'], make: dashboardCss},
   },
 ];
+
+const bundles = BUNDLES.filter((bundle) => !only || bundle.out === only);
+if (!bundles.length) usage();
 
 // the css as its top level rules, at-rules with their insides: [selector or at-rule, whole text]
 function cssRules(text) {
@@ -146,7 +162,7 @@ function dashboardCss() {
   );
   // the garden's life on the map (MapView.module.css): its layers, cuts, stones and shadows
   const map = cssRules(fs.readFileSync(path.join(app, 'src/components/MapView.module.css'), 'utf8')).filter(([selector]) =>
-    /gardenLife|gardenLight|\.stones|\.cuts|cutThere|cutBack|stoneTop|thingShadow|mowerUnder/.test(selector),
+    /gardenLife|gardenLight|crownLight|data-weather|\.stones|\.cuts|cutThere|cutBack|stoneTop|thingShadow|mowerUnder/.test(selector),
   );
   const all = [...theme, ...page.map(([, rule]) => rule), ...map.map(([, rule]) => rule)].join('\n\n');
   return `export const DASHBOARD_CSS = ${JSON.stringify(all)};`;
@@ -167,6 +183,7 @@ function resolver(bundle) {
   };
 }
 
+const license = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')).license;
 const commit = process.env.MOWBITE_VERSION ?? (() => {
   try {
     return execFileSync('git', ['-C', app, 'describe', '--tags', '--always'], {encoding: 'utf8'}).trim();
@@ -176,7 +193,7 @@ const commit = process.env.MOWBITE_VERSION ?? (() => {
 })();
 const runtime = fs.readFileSync(path.join(here, 'art-runtime.js'), 'utf8');
 
-for (const bundle of BUNDLES) {
+for (const bundle of bundles) {
   const resolve = resolver(bundle);
   let body = '';
   for (const [name, file] of Object.entries(bundle.modules)) {
@@ -203,7 +220,7 @@ for (const bundle of BUNDLES) {
   const out = path.join(frontend, bundle.out);
   fs.writeFileSync(
     out,
-    `// Generated by scripts/build-art.mjs from MowBite ${commit}: ${Object.values(bundle.modules).join(', ')}.
+    `// Generated by scripts/build-art.mjs from MowBite ${commit} (${license}): ${Object.values(bundle.modules).join(', ')}.
 // Don't edit, build it again.
 /* eslint-disable */
 ${runtime}
@@ -225,9 +242,11 @@ function mowerModels() {
   if (!Array.isArray(models) || !models.length) throw new Error('src/lib/mowerBody.ts has no MOWER_MODELS');
   return models.map(({key, label, sizes}) => ({key, label, sizes}));
 }
-const models = path.join(frontend, '..', 'mower_models.json');
-fs.writeFileSync(models, JSON.stringify({source: `MowBite ${commit}`, models: mowerModels()}, null, 2) + '\n');
-console.log(`${path.relative(process.cwd(), models)} from MowBite ${commit}`);
+if (bundles.some((bundle) => bundle.models)) {
+  const models = path.join(frontend, '..', 'mower_models.json');
+  fs.writeFileSync(models, JSON.stringify({source: `MowBite ${commit}`, models: mowerModels()}, null, 2) + '\n');
+  console.log(`${path.relative(process.cwd(), models)} from MowBite ${commit}`);
+}
 
 // each module sees a page of its own: what the app's code keeps in the browser or sets on the page stays in here
 function wrap(code) {

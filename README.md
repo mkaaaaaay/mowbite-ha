@@ -13,7 +13,7 @@
   <a href="https://github.com/mkaaaaaay/mowbite-ha/releases"><img src="https://img.shields.io/github/v/release/mkaaaaaay/mowbite-ha?label=release&color=d4ac4a" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.9%2B-5b9df0" alt="Home Assistant 2026.9 or newer">
   <img src="https://img.shields.io/badge/HACS-default-5b9df0" alt="In the HACS default list">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-4cbf72" alt="License: GPL-3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4cbf72" alt="License: AGPL-3.0"></a>
   <a href="https://discord.gg/VpPFRx9Ce4"><img src="https://img.shields.io/badge/Discord-MowBite-5865f2?logo=discord&logoColor=white" alt="MowBite Discord"></a>
 </p>
 
@@ -291,7 +291,7 @@ status: true       # false shows only the map
 today: true        # false leaves out "Today" (what was mowed, the last runs, the next start)
 leftovers: true    # false leaves out checking the last mow for leftovers (with the MowBite Planner)
 theme: frost       # frost (frosted glass), aurora, sunny, openmower, dark, light or auto (like Home Assistant)
-blur: true         # false is lighter for older tablets: no blur, and the map follows the mower in steps
+blur: true         # false is lighter for older tablets: no blur, no icon animations, and the map follows the mower in steps
 camera: true       # false leaves out the camera's live picture while the mower mows
 entities:          # more values in the status, any Home Assistant entity, a tap opens it. shown while it has a
                    # value, the mower's driving ones (time left, progress, gps) only while it drives
@@ -311,6 +311,8 @@ hide:              # what the status leaves out: gps, speed, progress, charging,
 | | |
 | --- | --- |
 | **Like your MowBite** | The map has the colours, the mower and dock icon, the garden style with the pictures picked for the areas, the real edges and the mower's outline. |
+| **Animated icons** | New in 0.8.15: the mower and dock icons animate just like in MowBite while the mower is driving or heading to the dock, and a small symbol shows when it's charging. They stop a few seconds after the mower does, and stay off with `blur: false` or when your device is set to reduced motion. |
+| **Weather on the lawn** | New in 0.8.15: rain, snow, and frost on the lawn in the garden style, when season and weather are turned on in MowBite. |
 | **Pictures from the mower** | With the MowBite address set and a MowBite that serves its pictures (1.4.0-beta.7 and newer) the card takes them from the mower, else the ones that came with the integration. The mower's pictures run in a sandbox of their own, they can't reach Home Assistant. |
 | **Garden style without the app** | The pictures go by the areas' names: an area called "tree" or "Baum" gets a tree, "table" a table, "parasol" a parasol. |
 | **Decorations** | MowBite's decorations, areas that are only a picture (the beds round the lawn the mower never reaches), are drawn like obstacles, and pictures set by themselves (a grill, a heater) where they stand. The integration leaves both out. |
