@@ -978,6 +978,22 @@ async def test_a_second_stop_that_cant_be_sent_keeps_the_first() -> None:
     await asyncio.gather(first, second)
 
 
+async def test_two_stops_at_once_over_a_broken_connection() -> None:
+    """Neither knows whether the other's went out: they go on trying, and one gets there."""
+    stopped = Stopped(_in("MOWING"))
+    send_it = stopped.mower.async_action
+    stopped.mower.async_action = AsyncMock(side_effect=aiomqtt.MqttError("timed out"))
+    both = [asyncio.create_task(stopped.mower.async_stop(PAUSE)) for _ in range(2)]
+    await asyncio.sleep(0.01)
+    assert not any(stop.done() for stop in both)
+    stopped.mower.async_action = send_it
+    stopped.show(_in("MOWING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [PAUSE]
+    stopped.show(_in("PAUSED"))
+    await asyncio.gather(*both)
+
+
 async def test_a_pause_on_the_way_home_only_ends_that_one(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mower_module, "STOP_HOLDS", 0.05)
     stopped = Stopped(_in("DOCKING"), _in("IDLE"))

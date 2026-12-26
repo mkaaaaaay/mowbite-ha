@@ -9,7 +9,14 @@
       "cannot_connect": "Dort ist kein MQTT-Broker erreichbar.",
       "invalid_auth": "Der Mäher verlangt einen Login, oder der Broker hat Benutzername oder Passwort abgelehnt.",
       "no_mower": "Der Broker antwortet, aber unter diesem Präfix meldet sich kein OpenMower (15 s nichts auf robot_state/json). Prüfe das Präfix und ob OpenMower läuft.",
-      "unknown": "Unerwarteter Fehler, siehe Log."
+      "unknown": "Unerwarteter Fehler, siehe Log.",
+      "old_login": "Dort antwortet ein anderer Schlüssel als der, den der Mäher für diesen Zugang hatte. Der Zugang wurde deshalb nicht gesendet. Prüfe die Adresse. Hat der Mäher wirklich einen neuen Schlüssel, lege in der App einen neuen Zugang für Home Assistant an und trage ihn hier ein.",
+      "not_encrypted": "Der Mäher ist über seine verschlüsselte Verbindung (Port 8443) nicht erreichbar, deshalb wurde nichts gesendet. Starte den Mäher neu oder versuche es später noch einmal. Läuft auf dem Mäher kein MowBite OS mehr, leere Benutzername und Passwort oder trage den eigenen Login seines Brokers ein.",
+      "wrong_key": "Auf der verschlüsselten Verbindung antwortet ein anderes Gerät, nicht der Mäher. Es wurde nichts dorthin gesendet. Prüfe die Adresse.",
+      "invalid_access": "Der Mäher hat Benutzername oder Passwort abgelehnt. Ein Zugang, den Home Assistant schon verschlüsselt benutzt hat, hat seitdem ein neues Passwort: Lege in der App einen neuen an.",
+      "no_access": "Das ist kein Zugang aus der MowBite-App, deshalb wurde nichts gesendet. Trage Benutzername und Passwort so ein, wie die App sie anzeigt. Läuft auf dem Mäher kein MowBite OS mehr, ändere stattdessen die Verbindung unter „Neu konfigurieren“.",
+      "no_door": "Der Mäher sagt, dass er keine verschlüsselte Verbindung mehr hat. Der Login wurde deshalb nicht gesendet. Wenn du das erwartest, zum Beispiel bei einem älteren MowBite OS, sende das Formular noch einmal ab, um ohne Verschlüsselung weiterzumachen.",
+      "other_login": "Das ist kein Zugang aus der MowBite-App und würde unverschlüsselt gesendet. Deshalb wurde noch nichts gesendet. Prüfe den Namen. Ist es der eigene Login eines anderen Brokers, sende das Formular noch einmal ab."
     },
     "step": {
       "reauth_confirm": {
@@ -47,6 +54,22 @@
           "prefix": "Nur wenn OpenMower unter einem Präfix sendet, z. B. openmower/. Auf dem Broker des Mähers leer lassen."
         },
         "description": "Der MQTT-Broker, an den dein Mäher sendet, OpenMower oder MowBite OS. Die Integration spricht direkt mit dem Mäher, die MQTT-Integration von Home Assistant brauchst du dafür nicht."
+      },
+      "reauth_new_key": {
+        "title": "Der Mäher hat einen neuen Schlüssel",
+        "description": "Die verschlüsselte Verbindung zu {name} endet bei einem anderen Schlüssel als bisher. Das ist normal, wenn MowBite OS neu installiert oder der Rechner im Mäher getauscht wurde. Trifft beides nicht zu, antwortet vielleicht ein anderes Gerät unter der Adresse des Mähers: Prüfe das zuerst. Home Assistant hat nichts dorthin gesendet.\n\nZum Fortfahren lege in der App unter Login einen neuen Zugang für Home Assistant an und trage ihn hier ein. Bis dahin geht aus Home Assistant nur der Notaus.",
+        "data": {
+          "password": "Passwort",
+          "username": "Benutzername"
+        }
+      },
+      "reauth_not_encrypted": {
+        "title": "Keine verschlüsselte Verbindung mehr",
+        "description": "{name} bietet keine verschlüsselte Verbindung mehr an, zum Beispiel weil ein älteres MowBite OS darauf läuft. Home Assistant geht nicht von selbst zu einer unverschlüsselten zurück.\n\nUm ohne Verschlüsselung weiterzumachen, lege in der App unter Login einen neuen Zugang für Home Assistant an und trage ihn hier ein. Bis dahin geht aus Home Assistant nur der Notaus.",
+        "data": {
+          "password": "Passwort",
+          "username": "Benutzername"
+        }
       }
     }
   },
@@ -597,6 +620,14 @@
     "api_mismatch": {
       "title": "MowBite OS auf {name} passt nicht zu dieser Integration",
       "description": "MowBite OS auf {name} spricht Stufe {os} seiner Schnittstelle, diese Integration Stufe {own}: Was sie vom Mäher liest oder ihm sendet, kann dort etwas anderes bedeuten. Bis beides passt, startet die Integration den Mäher nicht, lässt ihn nicht weiterfahren und setzt seinen Notaus nicht zurück. Pausieren und Heimschicken gehen weiter.\n\nAktualisiere diese Integration in HACS oder MowBite OS auf dem Mäher, je nachdem, was älter ist."
+    },
+    "not_encrypted": {
+      "title": "Die Verbindung zu {name} ist nicht verschlüsselt",
+      "description": "{name} bietet eine verschlüsselte Verbindung an, aber Home Assistant kann sie nicht nutzen. Es bleibt bei der unverschlüsselten und versucht es alle zehn Minuten wieder.\n\nMeist liegt eine Firewall oder ein getrenntes Netz dazwischen: Home Assistant muss Port 8443 am Mäher erreichen. Auch ein Neustart des Mähers kann helfen."
+    },
+    "door_shut": {
+      "title": "{name} ist verschlüsselt nicht erreichbar",
+      "description": "{name} ist da, aber seine verschlüsselte Verbindung (Port 8443) antwortet nicht. Home Assistant geht nicht von selbst zu einer unverschlüsselten zurück, deshalb bleibt {name} nicht verfügbar. Der Notaus-Knopf geht weiter.\n\nStarte den Mäher neu. Hilft das nicht, prüfe, ob eine Firewall Port 8443 am Mäher sperrt."
     }
   }
 }

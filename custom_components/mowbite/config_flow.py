@@ -9,7 +9,13 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
@@ -28,6 +34,7 @@ from homeassistant.helpers.selector import (
 from .app import CannotReachApp, async_fetch
 from .const import (
     CONF_APP_URL,
+    CONF_DOOR,
     CONF_MAP,
     CONF_MOWER,
     CONF_PREFIX,
@@ -41,7 +48,17 @@ from .const import (
     MOWER_MODELS,
     SIZE_KEYS,
 )
-from .mower import CannotConnect, InvalidAuth, NoMower, async_probe, normalize_prefix
+from .door import ACCOUNT, Door, NotTheMower, WrongKey
+from .mower import (
+    DOOR_GONE,
+    DOOR_KEY,
+    CannotConnect,
+    InvalidAuth,
+    NoMower,
+    async_find_door,
+    async_probe,
+    normalize_prefix,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,30 +125,93 @@ class MowbiteConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    # what was entered when the user heard that it would go out unencrypted, entered once more they agree
+    _warned: tuple[Any, ...] | None = None
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> MowbiteOptionsFlow:
         return MowbiteOptionsFlow()
 
-    async def _check(self, data: dict[str, Any]) -> dict[str, str]:
+    async def _check(
+        self, data: dict[str, Any], entry: ConfigEntry | None = None, agreed: bool = False
+    ) -> dict[str, str]:
+        """Whether the mower lets it in with data, which gets the mower's encrypted door when it has one. entry: the
+        one being changed, a login that came by the door once goes nowhere else. agreed: the user knows that the
+        mower has no door anymore."""
+        data.pop(CONF_DOOR, None)
+        username, password = data.get(CONF_USERNAME), data.get(CONF_PASSWORD)
+        if username and password and ACCOUNT.fullmatch(name := username.strip().lower()):
+            # copied from the app with a space, say: the door is only looked for with the right name
+            username, password = name, password.strip()
+            data.update({CONF_USERNAME: username, CONF_PASSWORD: password})
+        account = bool(username) and ACCOUNT.fullmatch(username) is not None
+        # once encrypted it goes back to unencrypted only when the mower says it has no door anymore
+        was_encrypted = entry is not None and entry.data.get(CONF_DOOR) is not None
+        if was_encrypted and username and not account:
+            if self.source == SOURCE_REAUTH:
+                return {"base": "no_access"}
+            # another broker's own login, or a mistyped access that would go out unencrypted
+            if not self._agree(data):
+                return {"base": "other_login"}
+        where = data[CONF_HOST].strip(), data[CONF_PORT]
+        prefix = data.get(CONF_PREFIX, "")
+        same = entry is not None and (username, password) == (
+            entry.data.get(CONF_USERNAME),
+            entry.data.get(CONF_PASSWORD),
+        )
+        kept = entry.data.get(CONF_DOOR) if entry is not None and same and username else None
         try:
-            await async_probe(
-                data[CONF_HOST].strip(),
-                data[CONF_PORT],
-                data.get(CONF_USERNAME),
-                data.get(CONF_PASSWORD),
-                data.get(CONF_PREFIX, ""),
-            )
-        except InvalidAuth:
-            return {"base": "invalid_auth"}
+            if (door := Door.read(kept)) is not None:
+                data[CONF_DOOR] = kept
+                try:
+                    await async_probe(*where, username, password, prefix, door=door)
+                except WrongKey:
+                    return {"base": "old_login"}
+                except CannotConnect:
+                    return {"base": "not_encrypted"}
+                return {}
+            if account and password:
+                try:
+                    door = await async_find_door(*where, username, [password], prefix)
+                except CannotConnect:
+                    if was_encrypted:
+                        raise
+                    door = None
+                if door is not None:
+                    # nobody knows where the key went before, it's renewed later
+                    data[CONF_DOOR] = {"port": door.port, "pin": door.pin, "renewed": False}
+                    try:
+                        await async_probe(*where, username, password, prefix, door=door)
+                    except CannotConnect:
+                        if was_encrypted:
+                            return {"base": "not_encrypted"}
+                        # behind a firewall, say: as before, the entry tries again and tells
+                        del data[CONF_DOOR]
+                    else:
+                        return {}
+                elif was_encrypted and not agreed and not self._agree(data):
+                    return {"base": "no_door"}
+            await async_probe(*where, username, password, prefix)
+        except (NotTheMower, InvalidAuth):
+            return {"base": "invalid_access" if account else "invalid_auth"}
         except CannotConnect:
             return {"base": "cannot_connect"}
+        except WrongKey:
+            return {"base": "wrong_key"}
         except NoMower:
             return {"base": "no_mower"}
         except Exception:
             _LOGGER.exception("Unexpected error while checking the mower")
             return {"base": "unknown"}
         return {}
+
+    def _agree(self, data: dict[str, Any]) -> bool:
+        """Whether just this was entered before, and with it the user heard that it goes out unencrypted."""
+        entered = tuple(data.get(key) for key in (CONF_HOST, CONF_PORT, CONF_PREFIX, CONF_USERNAME, CONF_PASSWORD))
+        agreed = self._warned == entered
+        self._warned = entered
+        return agreed
 
     @staticmethod
     def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
@@ -166,7 +246,7 @@ class MowbiteConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="already_configured")
             if await _set_up_already(self.hass, data, entry.entry_id):
                 return self.async_abort(reason="already_configured")
-            errors = await self._check(data)
+            errors = await self._check(data, entry)
             if not errors:
                 return self.async_update_reload_and_abort(entry, unique_id=_unique_id(data), data=data)
         return self.async_show_form(
@@ -174,22 +254,39 @@ class MowbiteConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        data = getattr(self._get_reauth_entry(), "runtime_data", None)
+        trouble = data.mower.door_trouble if data is not None else None
+        if trouble == DOOR_KEY:
+            return await self.async_step_reauth_new_key()
+        if trouble == DOOR_GONE:
+            return await self.async_step_reauth_not_encrypted()
         return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_new_key(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The encrypted connection ends at another key than the mower's."""
+        return await self._async_login("reauth_new_key", user_input)
+
+    async def async_step_reauth_not_encrypted(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The mower has no encrypted connection anymore: only the user goes back to one without."""
+        return await self._async_login("reauth_not_encrypted", user_input)
 
     async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The login Home Assistant has at the mower, asked for when the mower doesn't let it in."""
+        return await self._async_login("reauth_confirm", user_input)
+
+    async def _async_login(self, step_id: str, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         entry = self._get_reauth_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
             # both left empty: the mower's login is off again
             data = {key: value for key, value in entry.data.items() if key not in (CONF_USERNAME, CONF_PASSWORD)}
             data.update({key: value for key, value in user_input.items() if value})
-            errors = await self._check(data)
+            errors = await self._check(data, entry, agreed=step_id == "reauth_not_encrypted")
             # let in is what was asked for, a mower that's quiet right now is taken up once it talks
             if not errors or errors == {"base": "no_mower"}:
                 return self.async_update_reload_and_abort(entry, data=data)
         return self.async_show_form(
-            step_id="reauth_confirm",
+            step_id=step_id,
             data_schema=vol.Schema(_login(user_input or {CONF_USERNAME: entry.data.get(CONF_USERNAME)})),
             errors=errors,
             description_placeholders={"name": entry.title},

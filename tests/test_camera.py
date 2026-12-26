@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from functools import partial
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -16,6 +19,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
 from webrtc_models import RTCIceCandidateInit
 
+from custom_components.mowbite.door import Door
 from custom_components.mowbite.mower import Mower, RpcError
 from custom_components.mowbite.whep import Whep, fragment
 
@@ -247,6 +251,44 @@ async def test_a_redirect_is_not_followed(hass: HomeAssistant, entry: MockConfig
         await async_get_image(hass, FRONT)
     assert session.get.call_args.kwargs["allow_redirects"] is False
     response.close.assert_called_once()
+
+
+async def test_encrypted_pictures(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    """Over the mower's encrypted door, each request checks its key, and nothing else is taken."""
+    url = {"front": URL, "stereo": WHEP}
+    rpc = FakeRpc(answers(**{"camera.stream": lambda params: {"url": url[params["id"]]}}))
+    mower = await setup_mower(hass, entry, rpc)
+    mower.door = Door(8443, "p" * 43)
+    response = MagicMock(status=404, headers={})
+    session = MagicMock()
+    session.get = AsyncMock(return_value=response)
+    camera = hass.data["camera"].get_entity(STEREO)
+    checks = []
+
+    @asynccontextmanager
+    async def request(method: str, url: str, **kwargs: Any) -> AsyncIterator[Any]:
+        checks.append((method, kwargs["ssl"].pin))
+        headers = {"Location": "/stereo/whep/s1"}
+        yield MagicMock(status=201, headers=headers, text=AsyncMock(return_value=ANSWER))
+
+    for method in ("post", "patch", "delete"):
+        setattr(session, method, partial(request, method))
+    with patch("custom_components.mowbite.camera.async_get_clientsession", return_value=session):
+        # an address without encryption isn't asked
+        with pytest.raises(HomeAssistantError):
+            await async_get_image(hass, FRONT)
+        session.get.assert_not_awaited()
+        assert streams(rpc)[-1]["tls"] is True
+        url.update(front="https://192.168.2.50:8443/camera/x", stereo="https://192.168.2.50:8443/camera/stereo/whep")
+        hass.data["camera"].get_entity(FRONT)._feed._failed = None
+        with pytest.raises(HomeAssistantError):
+            await async_get_image(hass, FRONT)
+        assert session.get.call_args.kwargs["ssl"].pin == "p" * 43
+        await camera.async_handle_async_webrtc_offer(OFFER, "s1", MagicMock())
+        await camera.async_on_webrtc_candidate("s1", ICE)
+        camera.close_webrtc_session("s1")
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert checks == [(method, "p" * 43) for method in ("post", "patch", "delete")]
 
 
 async def test_whep_session_stays_at_the_mower(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:

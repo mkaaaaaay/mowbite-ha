@@ -8,6 +8,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from functools import partial
+from ssl import SSLContext
 from typing import Any
 
 import aiohttp
@@ -32,8 +33,9 @@ from yarl import URL
 from . import MowbiteConfigEntry
 from .asked import Asked
 from .const import DOMAIN
+from .door import pinned
 from .entity import MowbiteEntity, unique_id
-from .mower import CannotConnect, RpcError
+from .mower import CannotConnect, Mower, RpcError
 from .whep import Whep
 
 _LOGGER = logging.getLogger(__name__)
@@ -127,9 +129,9 @@ async def next_picture(content: aiohttp.StreamReader) -> bytes | None:
 
 
 
-def mowers_address(url: Any) -> str | None:
-    """url when it's what camera.stream gives: http to the mower's IPv4 in its network. Names, loopback, link-local
-    and the like are never asked from Home Assistant's place"""
+def mowers_address(url: Any, encrypted: bool = False) -> str | None:
+    """url when it's what camera.stream gives: http to the mower's IPv4 in its network, https when it was asked for
+    encrypted. Names, loopback, link-local and the like are never asked from Home Assistant's place"""
     if not isinstance(url, str):
         return None
     try:
@@ -137,11 +139,18 @@ def mowers_address(url: Any) -> str | None:
         host = ipaddress.IPv4Address(parsed.host or "")
     except ValueError:
         return None
-    if parsed.scheme not in ("http", "https"):
+    if parsed.scheme not in (("https",) if encrypted else ("http", "https")):
         return None
     if host.is_loopback or host.is_link_local or host.is_unspecified or host.is_multicast or host.is_reserved:
         return None
     return url
+
+
+
+def check_of(mower: Mower) -> SSLContext | bool:
+    """What an encrypted connection to the mower's cameras goes by: the key of its door, without one as usual."""
+    return True if mower.door is None else pinned(mower.door.pin)
+
 
 class Feed:
     """One stream of a camera from the mower, shared by everyone watching it here: the mower has two places for all
@@ -184,7 +193,9 @@ class Feed:
     async def _open(self) -> aiohttp.ClientResponse:
         url = await self._url()
         try:
-            response = await async_get_clientsession(self._hass).get(url, timeout=STREAM_TIMEOUT, allow_redirects=False)
+            response = await async_get_clientsession(self._hass).get(
+                url, timeout=STREAM_TIMEOUT, allow_redirects=False, ssl=check_of(self._entry.runtime_data.mower)
+            )
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_no_picture") from err
         # only a stream of pictures is read, whatever else the address gives is not
@@ -288,14 +299,16 @@ class MowbiteCamera(MowbiteEntity, Camera):
         if protocol not in self._protocols:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_refused")
         try:
-            result = await self.mower.async_rpc(CAMERA_STREAM, {"id": self._id, "protocol": protocol})
+            asked = {"id": self._id, "protocol": protocol}
+            encrypted = self.mower.door is not None
+            result = await self.mower.async_rpc(CAMERA_STREAM, {**asked, "tls": True} if encrypted else asked)
         except RpcError as err:
             reason = err.data.get("reason") if isinstance(err.data, dict) else None
             key = "camera_busy" if reason == "CAMERA_BUSY" else "camera_refused"
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key=key) from err
         except (CannotConnect, TimeoutError, aiomqtt.MqttError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
-        url = mowers_address(result.get("url") if isinstance(result, dict) else None)
+        url = mowers_address(result.get("url") if isinstance(result, dict) else None, encrypted)
         if url is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="camera_refused")
         return url
@@ -304,7 +317,9 @@ class MowbiteCamera(MowbiteEntity, Camera):
         self, offer_sdp: str, session_id: str, send_message: WebRTCSendMessage
     ) -> None:
         # known before the mower is asked, the browser's candidates come meanwhile
-        session = self._sessions[session_id] = Whep(async_get_clientsession(self.hass), offer_sdp)
+        session = self._sessions[session_id] = Whep(
+            async_get_clientsession(self.hass), offer_sdp, check_of(self.mower)
+        )
         try:
             answer = await session.async_answer(await self._async_url(WEBRTC))
         except HomeAssistantError as err:

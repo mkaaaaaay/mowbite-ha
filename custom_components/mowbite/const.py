@@ -7,6 +7,9 @@ from typing import Any
 DOMAIN = "mowbite"
 
 CONF_PREFIX = "prefix"
+# the mower's encrypted door once Home Assistant came by it: port, pin (its key's hash) and whether the login's key
+# was renewed since, the one before went out unencrypted or was typed in (renewed)
+CONF_DOOR = "door"
 # where the MowBite app runs, for its colours and symbols on the map (optional)
 CONF_APP_URL = "app_url"
 # when the card shows the map, unless the card itself says otherwise

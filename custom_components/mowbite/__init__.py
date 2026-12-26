@@ -8,23 +8,26 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME, Platform
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from . import reasons, websocket
 from .app import AppSettings, AppStatus, shown_url
-from .const import CONF_APP_URL, CONF_MAP, CONF_PREFIX, CONF_SIZES, DOMAIN
+from .const import CONF_APP_URL, CONF_DOOR, CONF_MAP, CONF_PREFIX, CONF_SIZES, DOMAIN
+from .door import Door
 from .features import ACTION, APP, DATUM, RPC, SENSOR, STOP, Features
-from .mower import KEY_ACTIONS, KEY_LOGIN, KEY_STOP, Mower
+from .mower import KEY_ACCESS, KEY_ACTIONS, KEY_DOOR, KEY_LOGIN, KEY_STOP, Mower
 from .planning import Planning
 from .snooze import ACTION_SNOOZE_HOUR, ACTION_SNOOZE_MORNING, Snooze, next_morning
 
@@ -153,15 +156,50 @@ async def _async_card_resource(hass: HomeAssistant, url: str | None) -> None:
         await resources.async_delete_item(item["id"])
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> bool:
-    """Set up one mower."""
+def _next_key_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    # written through to the disk before the mower gets the key, else a power cut would lock Home Assistant out
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}.next_key", private=True, atomic_writes=True)
+
+
+async def _async_mower(hass: HomeAssistant, entry: MowbiteConfigEntry) -> Mower:
+    """The mower of an entry, with the key stored for it that it may have already."""
+    username, password = entry.data.get(CONF_USERNAME), entry.data.get(CONF_PASSWORD)
+    kept = entry.data.get(CONF_DOOR)
+    door, renewed = Door.read(kept), isinstance(kept, dict) and kept.get("renewed") is True
+    stored = await _next_key_store(hass, entry.entry_id).async_load()
+    next_key = None
+    if isinstance(stored, dict) and username and stored.get("username") == username and not renewed:
+        key = stored.get("key")
+        # the entry itself is written a moment later than this
+        door = door or Door.read(stored)
+        if isinstance(key, str) and key and key != password and door is not None:
+            next_key = key
     mower = Mower(
         entry.data[CONF_HOST],
         entry.data[CONF_PORT],
-        entry.data.get(CONF_USERNAME),
-        entry.data.get(CONF_PASSWORD),
+        username,
+        password,
         entry.data.get(CONF_PREFIX, ""),
+        door if username else None,
+        renewed,
+        next_key,
     )
+
+    async def keep_key(key: str) -> bool:
+        if mower.door is None:
+            return False
+        data = {"username": username, "key": key, "port": mower.door.port, "pin": mower.door.pin}
+        await _next_key_store(hass, entry.entry_id).async_save(data)
+        # a write that failed is only logged there
+        return await _next_key_store(hass, entry.entry_id).async_load() == data
+
+    mower.keep_key = keep_key
+    return mower
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> bool:
+    """Set up one mower."""
+    mower = await _async_mower(hass, entry)
     snooze = Snooze(hass, entry.entry_id)
     await snooze.async_load()
     features = Features(hass, entry.entry_id)
@@ -206,8 +244,47 @@ async def async_setup_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> b
         # staying unavailable without a word
         if mower.login_needed:
             entry.async_start_reauth(hass)
+        elif mower.connected and mower.door is not None:
+            # another device was at its address for a while, say: nothing to ask anymore
+            for flow in list(entry.async_get_active_flows(hass, {SOURCE_REAUTH})):
+                hass.config_entries.flow.async_abort(flow["flow_id"])
 
     entry.async_on_unload(mower.add_listener(KEY_LOGIN, login))
+
+    login_of_entry = entry.data.get(CONF_USERNAME), entry.data.get(CONF_PASSWORD)
+
+    @callback
+    def access() -> None:
+        nonlocal login_of_entry
+        # a login entered meanwhile isn't replaced by the one of before, the entry is about to be reloaded with it
+        if mower.door is None or login_of_entry != (entry.data.get(CONF_USERNAME), entry.data.get(CONF_PASSWORD)):
+            return
+        login_of_entry = login_of_entry[0], mower.password
+        door = {"port": mower.door.port, "pin": mower.door.pin, "renewed": mower.renewed}
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_PASSWORD: mower.password, CONF_DOOR: door}
+        )
+
+    entry.async_on_unload(mower.add_listener(KEY_ACCESS, access))
+
+    @callback
+    def door_reach(gone: bool = False) -> None:
+        for key, on in (("not_encrypted", mower.door_unused), ("door_shut", mower.door_shut)):
+            if gone or not on:
+                ir.async_delete_issue(hass, DOMAIN, f"{key}_{entry.entry_id}")
+                continue
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                f"{key}_{entry.entry_id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=key,
+                translation_placeholders={"name": entry.title},
+            )
+
+    entry.async_on_unload(mower.add_listener(KEY_DOOR, door_reach))
+    entry.async_on_unload(lambda: door_reach(gone=True))
 
     @callback
     def stop() -> None:
@@ -276,6 +353,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: MowbiteConfigEntry) -> 
     """The last mower gone, the card goes from the dashboard resources too."""
     await Features(hass, entry.entry_id).async_remove()
     await Snooze(hass, entry.entry_id).async_remove()
+    await _next_key_store(hass, entry.entry_id).async_remove()
     if not any(other.entry_id != entry.entry_id for other in hass.config_entries.async_entries(DOMAIN)):
         try:
             await _async_card_resource(hass, None)

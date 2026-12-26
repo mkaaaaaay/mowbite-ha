@@ -4,6 +4,7 @@ mower straight to the browser."""
 from __future__ import annotations
 
 import logging
+from ssl import SSLContext
 from urllib.parse import urljoin
 
 import aiohttp
@@ -51,8 +52,10 @@ def fragment(offer: str, candidate: RTCIceCandidateInit) -> str | None:
 class Whep:
     """One viewer's session with the mower, from the offer until it's closed: it frees one of the mower's places."""
 
-    def __init__(self, http: aiohttp.ClientSession, offer: str) -> None:
+    def __init__(self, http: aiohttp.ClientSession, offer: str, ssl: SSLContext | bool = True) -> None:
         self._http = http
+        # what checks the mower's key on an encrypted connection
+        self._ssl = ssl
         self._offer = offer
         # where the session is at the mower, once it answered
         self._location: str | None = None
@@ -65,7 +68,12 @@ class Whep:
         HomeAssistantError when there is none."""
         try:
             async with self._http.post(
-                url, data=self._offer, headers={"Content-Type": SDP}, timeout=TIMEOUT, allow_redirects=False
+                url,
+                data=self._offer,
+                headers={"Content-Type": SDP},
+                timeout=TIMEOUT,
+                allow_redirects=False,
+                ssl=self._ssl,
             ) as response:
                 answer = await response.text()
                 location = response.headers.get("Location")
@@ -100,7 +108,12 @@ class Whep:
             return
         try:
             async with self._http.patch(
-                self._location, data=body, headers={"Content-Type": FRAGMENT}, timeout=TIMEOUT, allow_redirects=False
+                self._location,
+                data=body,
+                headers={"Content-Type": FRAGMENT},
+                timeout=TIMEOUT,
+                allow_redirects=False,
+                ssl=self._ssl,
             ) as response:
                 if response.status >= 300:
                     _LOGGER.debug("The mower took no candidate: %s", response.status)
@@ -114,7 +127,9 @@ class Whep:
         if location is None:
             return
         try:
-            async with self._http.delete(location, timeout=TIMEOUT, allow_redirects=False):
+            async with self._http.delete(
+                location, timeout=TIMEOUT, allow_redirects=False, ssl=self._ssl
+            ):
                 pass
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.debug("The session's end didn't reach the mower: %s", err)

@@ -9,7 +9,14 @@
       "cannot_connect": "Can't reach an MQTT broker there.",
       "invalid_auth": "The mower wants a login, or the broker turned down the username or password.",
       "no_mower": "The broker answers, but no OpenMower publishes behind that prefix (nothing on robot_state/json within 15 s). Check the prefix and that OpenMower is running.",
-      "unknown": "Unexpected error, see the log."
+      "unknown": "Unexpected error, see the log.",
+      "old_login": "Another key answers there than the mower's own for this login, so it wasn't sent. Check the address. If the mower really has a new key, create a new access for Home Assistant in the app and enter that one.",
+      "not_encrypted": "The mower can't be reached over its encrypted connection (port 8443), so nothing was sent. Restart the mower or try again later. If the mower no longer runs MowBite OS, clear the username and password or enter its broker's own login.",
+      "wrong_key": "Another device answers on the encrypted connection, not the mower. Nothing was sent to it. Check the address.",
+      "invalid_access": "The mower turned down the username or password. An access that Home Assistant already used over the encrypted connection has a new password since: create a new one in the app.",
+      "no_access": "This is no access from the MowBite app, so nothing was sent. Enter the username and password as the app shows them. If the mower no longer runs MowBite OS, change the connection under Reconfigure instead.",
+      "no_door": "The mower says it has no encrypted connection anymore, so the login wasn't sent. If you expect that, for example with an older MowBite OS, submit it once more to go on without encryption.",
+      "other_login": "This is no access from the MowBite app and would go out unencrypted, so nothing was sent yet. Check the name. If it's another broker's own login, submit it once more."
     },
     "step": {
       "reauth_confirm": {
@@ -47,6 +54,22 @@
           "prefix": "Only if OpenMower publishes behind a prefix, e.g. openmower/. Empty on the mower's own broker."
         },
         "description": "The MQTT broker your mower publishes to, OpenMower or MowBite OS. The integration talks to the mower directly, Home Assistant's own MQTT integration isn't needed."
+      },
+      "reauth_new_key": {
+        "title": "The mower has a new key",
+        "description": "The encrypted connection to {name} ends at another key than before. That is normal after MowBite OS was installed again or the mower's computer was replaced. If neither is the case, another device may be answering at the mower's address: check that first. Home Assistant sent nothing there.\n\nTo go on, create a new access for Home Assistant in the app's login settings and enter it here. Until then, only the emergency stop works from Home Assistant.",
+        "data": {
+          "password": "Password",
+          "username": "Username"
+        }
+      },
+      "reauth_not_encrypted": {
+        "title": "No encrypted connection anymore",
+        "description": "{name} no longer offers an encrypted connection, for example because an older MowBite OS runs on it. Home Assistant doesn't go back to an unencrypted one by itself.\n\nTo go on without encryption, create a new access for Home Assistant in the app's login settings and enter it here. Until then, only the emergency stop works from Home Assistant.",
+        "data": {
+          "password": "Password",
+          "username": "Username"
+        }
       }
     }
   },
@@ -597,6 +620,14 @@
     "api_mismatch": {
       "title": "MowBite OS on {name} doesn't fit this integration",
       "description": "MowBite OS on {name} speaks level {os} of its interface, this integration level {own}: what it reads from the mower or sends to it may mean something else there. Until both fit, the integration doesn't start the mower, lets it go on or resets its emergency stop. Pausing and sending it home still work.\n\nUpdate this integration in HACS, or MowBite OS on the mower, whichever is the older one."
+    },
+    "not_encrypted": {
+      "title": "The connection to {name} isn't encrypted",
+      "description": "{name} offers an encrypted connection, but Home Assistant can't use it. It keeps the unencrypted one and tries again every ten minutes.\n\nUsually a firewall or a separate network is in between: Home Assistant has to reach port 8443 on the mower. Restarting the mower can help too."
+    },
+    "door_shut": {
+      "title": "{name} can't be reached over the encrypted connection",
+      "description": "{name} is there, but its encrypted connection (port 8443) doesn't answer. Home Assistant doesn't go back to an unencrypted one by itself, so {name} stays unavailable. The emergency stop button still works.\n\nRestart the mower. If that doesn't help, check whether a firewall blocks port 8443 on the mower."
     }
   }
 }

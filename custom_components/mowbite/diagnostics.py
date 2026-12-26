@@ -15,7 +15,7 @@ from . import MowbiteConfigEntry
 from .app import shown_url
 from .const import CONF_APP_URL, DOMAIN
 
-TO_REDACT = {CONF_PASSWORD, CONF_USERNAME}
+TO_REDACT = {CONF_PASSWORD, CONF_USERNAME, "pin"}
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: MowbiteConfigEntry) -> dict[str, Any]:
@@ -36,6 +36,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Mowbite
             "login": mower.login,
             "login_needed": mower.login_needed,
             "takes_stop": mower.takes_stop,
+            "encrypted": mower.door is not None,
+            "key_renewed": mower.renewed,
+            "door_offered": mower.door_offered,
+            "door_trouble": mower.door_trouble,
             "robot_state": mower.state,
             "actions": mower.actions,
             "sensor_infos": mower.sensor_infos,
