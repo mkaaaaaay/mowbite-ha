@@ -230,6 +230,45 @@ live._press('pause');
 live._pauseChangedAt -= BUTTON_SETTLE;
 live._press('pause');
 check('pause: a tap right after the change doesn\\'t continue', actions() === 'pause,continue', actions());
+// the other way round a tap still meant for continue only holds the mower
+second.callback(told('MOWING'));
+sent.length = 0;
+live._press('pause');
+check('pause: goes out right after continue', actions() === 'pause', actions());
+
+// held by an obstacle the mower offers both and mows on by itself: pause stays and holds it, also right after the change
+const pauseLabel = () => live.shadowRoot.querySelector('[data-button="pause"]').textContent.trim();
+const says = () => ['.headline h2', '.sub'].map((at) => live.shadowRoot.querySelector(at).textContent).join(' | ');
+sent.length = 0;
+second.callback(told('PAUSED', {pause_reason: 'OBSTACLE', pause_kind: 'PERSON'}));
+live._press('pause');
+check('obstacle: pause holds it', actions() === 'pause' && pauseLabel() === 'Pause' && !pauseOff(), [pauseLabel(), actions()].join(' | '));
+check('obstacle: says that it mows on by itself, the blade running', /obstacle/.test(says()) && /automatically resume mowing with the blade running once the path stays clear or it finds a way around/.test(says()), says());
+check('obstacle: in German too', /laufendem Messer.*oder er am Hindernis vorbeikommt/.test(DE[live.shadowRoot.querySelector('.sub').textContent]) && 'Stopped at an obstacle' in DE);
+second.callback(told('PAUSED', {pause_reason: 'OBSTACLE', emergency: 1}));
+check('obstacle: the emergency stop says more', /Emergency/.test(says()) && !/automatically/.test(says()), says());
+second.callback(told('MOWING', {pause_reason: 'OBSTACLE'}));
+check('obstacle: only while paused', !/obstacle|automatically/.test(says()), says());
+second.callback(told('PAUSED', {pause_reason: 'MANUAL'}));
+live._press('pause');
+check('obstacle: held by hand it\\'s continue, not for the same tap', actions() === 'pause' && pauseLabel() === 'Continue' && /Paused/.test(says()), [pauseLabel(), actions(), says()].join(' | '));
+second.callback(told('MOWING'));
+
+// sent home meanwhile, a tap still meant for the pause doesn't leave it on the lawn. one on a stop that was there goes out
+sent.length = 0;
+second.callback(told('DOCKING'));
+live._press('pause');
+const early = actions();
+live._pauseChangedAt -= BUTTON_SETTLE;
+live._press('pause');
+check('stop: a tap right after it heads home is dropped', early === '' && actions() === 'pause', [early, actions()].join(' | '));
+second.callback(told('MOWING'));
+second.callback(told('UNDOCKING'));
+live._pauseChangedAt -= BUTTON_SETTLE;
+second.callback(told('DOCKING'));
+sent.length = 0;
+live._press('pause');
+check('stop: goes out from leaving the dock to heading home', actions() === 'pause', actions());
 
 // leaving the dock or driving for something else the pause button stops it, going home isn't offered there
 const pauseSays = () => live.shadowRoot.querySelector('[data-button="pause"]').textContent.trim();

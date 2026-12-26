@@ -170,6 +170,9 @@ off for the winter. None of them shows that your mower can't do.
   fails, so an automation can tell you, and should it then start to mow within 90 seconds, the stop goes out again.
   Along a perimeter wire OpenMower can't be stopped: leaving the dock it's stopped once it mows, on its way home it
   drives on into the dock.
+  Stopped at an obstacle, MowBite OS automatically resumes mowing with the blade running once the path stays clear
+  or it finds a way around. The card says so and keeps the pause button, a pause then holds the mower until someone
+  continues.
   In OpenMower's automatic mode, and in the semi-automatic one with a job begun, the mower would set off again by
   itself once it's ready. From OpenMower 1.5.0 on, a stop while it leaves the dock and a pause on its way home therefore
   also set OpenMower's own pause (`manual_pause_mowing`), the next start takes it off again. If it can't be set, the

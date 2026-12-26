@@ -13,6 +13,8 @@ const ACTION_IDS = {
 };
 // where the mower only stops and stays: the integration sends what stops it there for a pause
 const STOPS = new Set(['UNDOCKING', 'DOCKING']);
+// paused by an obstacle MowBite OS mows on by itself once it's gone, unless someone pauses it as well
+const heldByObstacle = (state) => state?.current_state === 'PAUSED' && state.pause_reason === 'OBSTACLE';
 
 // paused counts too, the mower is standing somewhere on the lawn then. recording drives with gps as well
 const DRIVING = new Set(['MOWING', 'PAUSED', 'DOCKING', 'UNDOCKING', 'AREA_RECORDING']);
@@ -65,6 +67,9 @@ const DE = {
   Camera: 'Kamera',
   'Leaving the dock': 'Verlässt das Dock',
   Paused: 'Pausiert',
+  'Stopped at an obstacle': 'Hält vor einem Hindernis',
+  'It will automatically resume mowing with the blade running once the path stays clear or it finds a way around. Press "Pause" to keep it stopped.':
+    'Er mäht mit laufendem Messer von selbst weiter, sobald der Weg kurz frei ist oder er am Hindernis vorbeikommt. Mit „Pause“ bleibt er stehen.',
   'Recording an area': 'Nimmt eine Fläche auf',
   'Waiting on the lawn': 'Wartet auf dem Rasen',
   charging: 'lädt',
@@ -2611,7 +2616,7 @@ class MowbiteCard extends HTMLElement {
     this._confirmStopAt = 0;
     this._confirmStopTimer = null;
     // whether the pause button continues, and since when (Date.now())
-    this._pauseMeans = undefined;
+    this._pauseSays = undefined;
     this._pauseChangedAt = 0;
     // the subscription whose messages are shown, the connection to Home Assistant and whether it's gone
     this._sub = null;
@@ -2684,7 +2689,7 @@ class MowbiteCard extends HTMLElement {
       this._stopSkip();
       this._confirmReset = false;
       this._askStop(false);
-      this._pauseMeans = undefined;
+      this._pauseSays = undefined;
       this._leftovers = {};
       this._pose = null;
       this._data = null;
@@ -3185,15 +3190,25 @@ class MowbiteCard extends HTMLElement {
     this._update();
   }
 
-  _press(button) {
+  // what the pause button does in the state the mower is in. held by an obstacle the mower offers continue too, the
+  // button stays the pause then
+  _pauseDoes() {
     const state = this._data?.state;
+    if (state?.current_state === 'PAUSED' && this._has('continue') && !heldByObstacle(state)) return 'continue';
+    return state?.current_state === 'DOCKING' ? 'stop' : 'pause';
+  }
+
+  _press(button) {
     switch (button) {
       case 'start':
         return this._action('start');
-      case 'pause':
-        // paused: the pause button turns into continue, a tap right after that is still meant for the pause
-        if (Date.now() - this._pauseChangedAt < BUTTON_SETTLE) return;
-        return this._action(state?.current_state === 'PAUSED' && this._has('continue') ? 'continue' : 'pause');
+      case 'pause': {
+        // a tap right after the button turned into continue is still meant for the pause, and one as it heads home
+        // would leave it on the lawn. any other goes out at once
+        const does = this._pauseDoes();
+        if (does !== 'pause' && Date.now() - this._pauseChangedAt < BUTTON_SETTLE) return;
+        return this._action(does === 'continue' ? 'continue' : 'pause');
+      }
       case 'home':
         return this._action('home');
       case 'skip':
@@ -3342,7 +3357,7 @@ class MowbiteCard extends HTMLElement {
       case 'UNDOCKING':
         return {title: this._t('Leaving the dock'), tone: 'live'};
       case 'PAUSED':
-        return {title: this._t('Paused'), tone: 'warn'};
+        return {title: this._t(heldByObstacle(state) ? 'Stopped at an obstacle' : 'Paused'), tone: 'warn'};
       case 'IDLE':
         return {title: this._t('Waiting on the lawn'), tone: 'warn'};
       default:
@@ -3571,9 +3586,11 @@ class MowbiteCard extends HTMLElement {
       sub.className = 'sub dim';
       sub.textContent = emergency
         ? this._t('Release the mower, then reset the emergency to drive again.')
-        : data.since
-          ? this._t('since {time}', {time: this._clock(data.since)})
-          : '';
+        : heldByObstacle(state)
+          ? this._t('It will automatically resume mowing with the blade running once the path stays clear or it finds a way around. Press "Pause" to keep it stopped.')
+          : data.since
+            ? this._t('since {time}', {time: this._clock(data.since)})
+            : '';
     } else {
       sub.className = 'sub offline';
       const time = data.state_time ? this._clock(data.state_time, true) : '–';
@@ -3630,25 +3647,22 @@ class MowbiteCard extends HTMLElement {
     this._button(button('reset_emergency'), {icon: 'warning', label: this._t('Reset it'), disabled: !live});
     button('cancel_reset_emergency').textContent = this._t('Cancel');
     this._button(button('start'), {icon: 'play', label: this._t('Start'), disabled: off('start')});
-    const paused = current === 'PAUSED' && this._has('continue');
+    const paused = this._pauseDoes() === 'continue';
     // stopping goes out whatever the action list says
     const stoppable = live && !emergency && (current === 'MOWING' || current === 'PAUSED');
     // MowBite OS has nothing that ends a drive to a place
     const stops = STOPS.has(current) || (current === 'IDLE' && !!state.current_sub_state && state.current_sub_state !== 'DRIVING');
-    // on its way home by now, a tap still meant for the pause would leave it on the lawn
-    const means = paused ? 'continue' : current === 'DOCKING' ? 'stop' : 'pause';
-    if (means !== this._pauseMeans) {
+    const says = paused ? 'Continue' : stops ? 'Stop' : 'Pause';
+    if (says !== this._pauseSays) {
       // the first state of a mower changes nothing a tap could have been meant for
-      if (this._pauseMeans !== undefined) this._pauseChangedAt = Date.now();
-      this._pauseMeans = means;
+      if (this._pauseSays !== undefined) this._pauseChangedAt = Date.now();
+      this._pauseSays = says;
     }
     this._button(
       button('pause'),
       paused
-        ? {icon: 'play', label: this._t('Continue'), disabled: off('continue')}
-        : stops
-          ? {icon: 'pause', label: this._t('Stop'), disabled: !live || emergency}
-          : {icon: 'pause', label: this._t('Pause'), disabled: off('pause') && !stoppable},
+        ? {icon: 'play', label: this._t(says), disabled: off('continue')}
+        : {icon: 'pause', label: this._t(says), disabled: stops ? !live || emergency : off('pause') && !stoppable},
     );
     this._button(button('home'), {icon: 'home', label: this._t('Go home'), disabled: off('home') && !stoppable});
     const undo = (name) => (this._skip?.name === name ? this._t('Undo ({n} s)', {n: this._skip.left}) : null);

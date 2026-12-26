@@ -87,6 +87,8 @@ RPC_SET_PARAMS = "params.set"
 # why it heads home with that pause set (its DOCKING event)
 PAUSE_REASON = "Manual pause"
 PAUSE_STATES = ("UNDOCKING", "DOCKING", "IDLE")
+# pause_reason of the pauses MowBite OS ends by itself (resume auto of its STATE event): an obstacle, the position
+PAUSE_ENDS = {"OBSTACLE", "NO_POSITION", "POSE_LOST", "POSITION_ACCURACY", "HEADING", "NO_HEADING"}
 # a stop counts once the mower stood or headed home this long (s): it may be about to set off, or go on by itself
 STOP_HOLDS = 2
 # whoever stops it hears after this long (s) that it hasn't stopped
@@ -1083,6 +1085,12 @@ class Mower:
         current = state.get("current_state")
         return self._client, self._fresh, current, state.get("current_sub_state") if current == "IDLE" else None
 
+    @property
+    def _goes_on(self) -> bool:
+        """Paused, but it mows on by itself once what it waits for is over. A pause by hand on top is told instead."""
+        reason = (self.state or {}).get("pause_reason")
+        return isinstance(reason, str) and reason in PAUSE_ENDS
+
     def _stopped(self, action_id: str, homeward: bool) -> bool:
         """Whether the mower does what that stop is for, homeward: it was on its way home already."""
         if self.idle:
@@ -1093,7 +1101,7 @@ class Mower:
         if current == "MANUAL_MOWING":
             return state.get("blade_running") == 0
         if action_id == ACTION_PAUSE:
-            return current == "PAUSED" or (self._homeward and not homeward)
+            return (current == "PAUSED" and not self._goes_on) or (self._homeward and not homeward)
         return self._homeward
 
     async def _send_stop(self, action_id: str) -> None:

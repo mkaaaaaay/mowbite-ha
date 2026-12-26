@@ -729,6 +729,37 @@ async def test_stop_by_state(asked: str, states: list[dict[str, Any]], sent: lis
     assert stopped.sent == sent
 
 
+@pytest.mark.parametrize("reason", ["OBSTACLE", "NO_POSITION", "POSE_LOST", "POSITION_ACCURACY", "HEADING", "NO_HEADING"])
+async def test_a_pause_the_mower_ends_itself_has_to_hold(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    """Waiting for an obstacle or its position the mower is paused already and mows on by itself, that's not done."""
+    monkeypatch.setattr(mower_module, "STOP_REPEAT", 0.02)
+    held = _in("PAUSED", pause_reason=reason)
+    stopped = Stopped(held)
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.05)
+    # that one got lost
+    stopped.show(held)
+    await asyncio.sleep(0.01)
+    assert not task.done() and stopped.sent[:2] == [PAUSE, PAUSE]
+    stopped.show(_in("PAUSED", pause_reason="MANUAL"))
+    await task
+
+
+async def test_a_pause_that_isnt_confirmed_at_an_obstacle_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mower_module, "STOP_ANSWER", 0.05)
+    stopped = Stopped(_in("PAUSED", pause_reason="OBSTACLE"))
+    with pytest.raises(mower_module.NotStopped):
+        await stopped.mower.async_stop(PAUSE)
+    stopped.mower.close()
+
+
+@pytest.mark.parametrize("more", [{}, {"pause_reason": None}, {"pause_reason": ["OBSTACLE"]}, {"pause_reason": "BLADE_REFUSED"}])
+async def test_a_pause_that_waits_for_someone_is_done(more: dict[str, Any]) -> None:
+    stopped = Stopped(*[_in("PAUSED", **more)] * 2)
+    await stopped.mower.async_stop(PAUSE)
+    assert stopped.sent == [PAUSE]
+
+
 async def test_stop_on_a_docking_retry() -> None:
     """Backing out of the dock to try again it's on its way home already, a pause still stops it there."""
     stopped = Stopped(_in("DOCKING"), _in("UNDOCKING"), _in("IDLE"))
