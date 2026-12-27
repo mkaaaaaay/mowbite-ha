@@ -90,7 +90,6 @@ const body = cleanArt('body', {width: 0.4, front: 0.4, rear: 0.2, blade: evil, b
 check('art: body', body && body.blade === 0 && body.bladeAhead === 0 && !body.outline, JSON.stringify(body));
 check('art: no body', cleanArt('body', {width: evil, front: 1, rear: 1}) === null && cleanArt('body', evil) === null);
 check('art: no object', cleanArt('mower', evil) === null);
-check('art: the weather on the lawn', cleanArt('life', {weather: 'snow'}).weather === 'snow' && cleanArt('life', {weather: evil}).weather === null);
 const life = cleanArt('life', {lawn: \`<desc><!--><img src="x" onerror="\${HIT}"/>--></desc><path d="M0 0"/>\`, covers: [{cx: evil, cy: 1, r: 1}]});
 check('art: life', !/img|<!/.test(life.lawn) && life.covers.length === 0, JSON.stringify(life));
 
@@ -422,6 +421,10 @@ localStorage.removeItem(PICKED_KEY + 'lawn_mower.a');
 // handlers run when the browser gets to them
 await new Promise((resolve) => setTimeout(resolve, 300));
 check('nothing ran', window.hit === undefined, window.hit);
+// the season and the weather on the lawn stay out, also with a mower's older pictures
+const lifeOf = (garden) => Dashboard.prototype.life.call({jobsAt: Date.now()}, {mapStyle: 'garden', garden, weather: true}, {lat: 52, lon: 10}, false);
+check('garden: no season and no weather', JSON.stringify(lifeOf({season: true, sun: true}).garden) === '{"sun":true}' && !('weather' in lifeOf({season: true})), JSON.stringify(lifeOf({season: true, sun: true})));
+
 document.title = 'done';
 document.body.textContent = JSON.stringify(results);
 `;

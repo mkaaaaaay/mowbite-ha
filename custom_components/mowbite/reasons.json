@@ -247,6 +247,14 @@
     },
     {
      "when": {
+      "reason": "PLAN_TIMEOUT"
+     },
+     "en": "Area skipped",
+     "severity": "warning",
+     "de": "Fläche übersprungen"
+    },
+    {
+     "when": {
       "reason": "OBSTACLES_COVER_REST"
      },
      "en": "Rest of the area left out",
@@ -356,6 +364,14 @@
      "en": "Docking test by camera",
      "with_reason": false,
      "de": "Andocktest per Kamera"
+    },
+    {
+     "when": {
+      "reason": "UNATTENDED"
+     },
+     "en": "Going home on its own",
+     "with_reason": false,
+     "de": "Fährt allein zum Dock"
     },
     {
      "en": "Heading home",
@@ -670,6 +686,155 @@
     }
    ]
   },
+  "CONTINUE_START": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Continuing on its own in {seconds} s",
+     "de": "Mäht in {seconds} s von selbst weiter"
+    }
+   ]
+  },
+  "CONTINUE_CANCELED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "source": "emergency"
+     },
+     "en": "Won't continue on its own: emergency stop",
+     "de": "Mäht nicht von selbst weiter: Notaus"
+    },
+    {
+     "when": {
+      "source": "hold"
+     },
+     "en": "Won't continue on its own: an update is starting",
+     "de": "Mäht nicht von selbst weiter: ein Update beginnt"
+    },
+    {
+     "when": {
+      "source": "undocked"
+     },
+     "en": "Won't continue on its own: the mower left the dock",
+     "de": "Mäht nicht von selbst weiter: der Mäher hat das Dock verlassen"
+    },
+    {
+     "when": {
+      "source": "end"
+     },
+     "en": "Won't continue on its own: not enough time left",
+     "de": "Mäht nicht von selbst weiter: die Zeit reicht nicht mehr"
+    },
+    {
+     "when": {
+      "source": "rain"
+     },
+     "en": "Won't continue on its own: it's raining",
+     "de": "Mäht nicht von selbst weiter: es regnet"
+    },
+    {
+     "when": {
+      "source": "setting"
+     },
+     "en": "Won't continue on its own: turned off",
+     "de": "Mäht nicht von selbst weiter: ausgeschaltet"
+    },
+    {
+     "when": {
+      "source": "rpc"
+     },
+     "en": "Won't continue on its own: canceled manually",
+     "de": "Mäht nicht von selbst weiter: von Hand abgebrochen"
+    },
+    {
+     "when": {
+      "source": "job"
+     },
+     "en": "Won't continue on its own: nothing left to mow",
+     "de": "Mäht nicht von selbst weiter: nichts mehr offen"
+    },
+    {
+     "when": {
+      "source": "schedule",
+      "resume": "auto"
+     },
+     "en": "Won't continue on its own: a schedule is starting instead",
+     "de": "Mäht nicht von selbst weiter: stattdessen beginnt ein Zeitplan"
+    },
+    {
+     "when": {
+      "source": "schedule"
+     },
+     "en": "Won't continue on its own: the schedule was stopped",
+     "de": "Mäht nicht von selbst weiter: der Zeitplan wurde angehalten"
+    },
+    {
+     "en": "Won't continue on its own",
+     "de": "Mäht nicht von selbst weiter"
+    }
+   ]
+  },
+  "HOME_START": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Driving to the dock on its own in {seconds} s",
+     "de": "Fährt in {seconds} s allein zum Dock"
+    }
+   ]
+  },
+  "HOME_CANCELED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "source": "emergency"
+     },
+     "en": "Won't drive to the dock on its own: emergency stop",
+     "de": "Fährt nicht allein zum Dock: Notaus"
+    },
+    {
+     "when": {
+      "source": "hold"
+     },
+     "en": "Won't drive to the dock on its own: an update is starting",
+     "de": "Fährt nicht allein zum Dock: ein Update beginnt"
+    },
+    {
+     "when": {
+      "source": "rpc"
+     },
+     "en": "Won't drive to the dock on its own: canceled manually",
+     "de": "Fährt nicht allein zum Dock: von Hand abgebrochen"
+    },
+    {
+     "when": {
+      "source": "obstacle"
+     },
+     "en": "Won't drive to the dock on its own: an obstacle is in the way",
+     "de": "Fährt nicht allein zum Dock: ein Hindernis ist im Weg"
+    },
+    {
+     "when": {
+      "source": "refused"
+     },
+     "en": "Won't drive to the dock on its own: poor position or no clear path",
+     "de": "Fährt nicht allein zum Dock: keine gute Position oder kein freier Weg"
+    },
+    {
+     "when": {
+      "source": "moved"
+     },
+     "en": "Won't drive to the dock on its own: the mower was moved",
+     "de": "Fährt nicht allein zum Dock: der Mäher wurde bewegt"
+    },
+    {
+     "en": "Won't drive to the dock on its own",
+     "de": "Fährt nicht allein zum Dock"
+    }
+   ]
+  },
   "DRIVE_REFUSED": {
    "severity": "warning",
    "variants": [
@@ -958,6 +1123,40 @@
     }
    ]
   },
+  "SETTING_CHANGED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "what": "confirmed"
+     },
+     "en": "Notice about the changed setting confirmed",
+     "with_reason": false,
+     "de": "Hinweis zur geänderten Einstellung bestätigt"
+    },
+    {
+     "when": {
+      "reason": "OBSTACLE_MODE_AVOID"
+     },
+     "en": "Drives around obstacles now",
+     "with_reason": false,
+     "de": "Weicht Hindernissen jetzt aus"
+    },
+    {
+     "when": {
+      "reason": "AUTO_CONTINUE_ON"
+     },
+     "en": "Goes on mowing by itself now",
+     "with_reason": false,
+     "de": "Mäht jetzt von selbst weiter"
+    },
+    {
+     "en": "Setting changed by an update",
+     "with_reason": false,
+     "de": "Einstellung durch ein Update geändert"
+    }
+   ]
+  },
   "PIECE_LEFT_OUT": {
    "severity": "warning",
    "variants": [
@@ -1025,6 +1224,15 @@
     {
      "en": "Kernel went back",
      "de": "Kernel zurückgesetzt"
+    }
+   ]
+  },
+  "BASE_FELL_BACK": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Base system rolled back",
+     "de": "Grundsystem zurückgesetzt"
     }
    ]
   },
@@ -1654,6 +1862,15 @@
     {
      "en": "Driving backward in {seconds} s",
      "de": "Fährt in {seconds} s rückwärts"
+    }
+   ]
+  },
+  "DRIVE_ON_START": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Moving again in {seconds} s",
+     "de": "Fährt in {seconds} s weiter"
     }
    ]
   },
@@ -2403,6 +2620,113 @@
      "de": "Login-Anfrage abgelehnt"
     }
    ]
+  },
+  "MAP_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "NO_MAP"
+     },
+     "en": "Backup not created",
+     "de": "Sicherung nicht angelegt"
+    },
+    {
+     "when": {
+      "reason": "BACKUPS_FULL"
+     },
+     "en": "Backup not created",
+     "de": "Sicherung nicht angelegt"
+    },
+    {
+     "en": "Map not changed",
+     "de": "Karte nicht geändert"
+    }
+   ]
+  },
+  "NTRIP_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "List not loaded",
+     "de": "Liste nicht geladen"
+    }
+   ]
+  },
+  "REMOTE_START": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Remote command received",
+     "with_reason": false,
+     "de": "Befehl von unterwegs angekommen"
+    }
+   ]
+  },
+  "REMOTE_CANCELED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Remote command canceled",
+     "with_reason": false,
+     "de": "Befehl von unterwegs abgebrochen"
+    }
+   ]
+  },
+  "REMOTE_ACCESS_ON": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "name": {
+       "present": true
+      }
+     },
+     "en": "Remote access set up: {name}",
+     "with_reason": false,
+     "de": "Fernzugriff eingerichtet: {name}"
+    },
+    {
+     "en": "Remote access set up",
+     "with_reason": false,
+     "de": "Fernzugriff eingerichtet"
+    }
+   ]
+  },
+  "REMOTE_ACCESS_EXPIRES": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "days": 0
+     },
+     "en": "Remote access expires in less than a day",
+     "with_reason": false,
+     "de": "Fernzugriff läuft in weniger als einem Tag ab"
+    },
+    {
+     "when": {
+      "days": 1
+     },
+     "en": "Remote access expires in 1 day",
+     "with_reason": false,
+     "de": "Fernzugriff läuft in 1 Tag ab"
+    },
+    {
+     "en": "Remote access expires in {days} days",
+     "with_reason": false,
+     "de": "Fernzugriff läuft in {days} Tagen ab"
+    }
+   ]
+  },
+  "REMOTE_ACCESS": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "No remote access",
+     "de": "Kein Fernzugriff"
+    }
+   ]
   }
  },
  "reasons": {
@@ -2581,6 +2905,13 @@
      "type": "SOUND_REFUSED"
     },
     "de": "gerade wird schon ein anderer Ton hochgeladen oder geprüft"
+   },
+   {
+    "en": "the mower is already getting a list",
+    "when": {
+     "type": "NTRIP_REFUSED"
+    },
+    "de": "der Mäher holt gerade schon eine Liste"
    },
    {
     "en": "the mower is working right now",
@@ -2931,32 +3262,32 @@
   ],
   "CELLULAR": [
    {
-    "en": "to save data, the live view over mobile data is off. You can turn it on under Settings › Mower › Mobile data",
-    "de": "um Datenvolumen zu sparen, ist das Livebild über Mobilfunk deaktiviert – du kannst es unter Einstellungen › Mäher › Mobilfunk aktivieren"
+    "en": "to save data, the live view over mobile data is off. You can turn it on under Settings › Mower › Mobile data.",
+    "de": "um Datenvolumen zu sparen, ist das Livebild über Mobilfunk deaktiviert – du kannst es unter Einstellungen › Mäher › Mobilfunk aktivieren."
    }
   ],
   "MODEM_FAILED": [
    {
-    "en": "the mobile modem didn't answer, or not as expected. Wait a moment and try again. If it still doesn't work, restart the modem in Settings › Mower › Mobile data",
-    "de": "das Mobilfunkmodem hat nicht oder nicht wie erwartet geantwortet. Warte kurz und versuche es noch einmal. Klappt es weiterhin nicht, starte das Modem unter Einstellungen › Mäher › Mobilfunk neu"
+    "en": "the mobile modem didn't answer, or not as expected. Wait a moment and try again. If it still doesn't work, restart the modem in Settings › Mower › Mobile data.",
+    "de": "das Mobilfunkmodem hat nicht oder nicht wie erwartet geantwortet. Warte kurz und versuche es noch einmal. Klappt es weiterhin nicht, starte das Modem unter Einstellungen › Mäher › Mobilfunk neu."
    }
   ],
   "ESIM_FAILED": [
    {
-    "en": "the eSIM refused the step, or it failed. Try again, and check the activation code when downloading a profile. If it still doesn't work, ask your provider whether the code is still valid",
-    "de": "die eSIM hat den Schritt abgelehnt, oder er ist gescheitert. Versuche es erneut und prüfe beim Herunterladen eines Profils den Aktivierungscode. Klappt es weiterhin nicht, frage bei deinem Anbieter nach, ob der Code noch gültig ist"
+    "en": "the eSIM refused the step, or it failed. Try again, and check the activation code when downloading a profile. If it still doesn't work, ask your provider whether the code is still valid.",
+    "de": "die eSIM hat den Schritt abgelehnt, oder er ist gescheitert. Versuche es erneut und prüfe beim Herunterladen eines Profils den Aktivierungscode. Klappt es weiterhin nicht, frage bei deinem Anbieter nach, ob der Code noch gültig ist."
    }
   ],
   "NOT_FOUND": [
    {
-    "en": "this eSIM profile isn't on the mower. Reload the list of profiles",
-    "de": "dieses eSIM-Profil ist nicht auf dem Mäher. Lade die Liste der Profile neu"
+    "en": "this eSIM profile isn't on the mower. Reload the list of profiles.",
+    "de": "dieses eSIM-Profil ist nicht auf dem Mäher. Lade die Liste der Profile neu."
    }
   ],
   "PROTECTED": [
    {
-    "en": "the maker's profile stays on the eSIM. This profile can be turned off, but not deleted",
-    "de": "das Profil des Herstellers bleibt auf der eSIM. Dieses Profil kann deaktiviert, aber nicht gelöscht werden"
+    "en": "the maker's profile stays on the eSIM. This profile can be turned off, but not deleted.",
+    "de": "das Profil des Herstellers bleibt auf der eSIM. Dieses Profil kann deaktiviert, aber nicht gelöscht werden."
    }
   ],
   "BODY_OUT": [
@@ -2981,6 +3312,19 @@
    {
     "en": "its plan drives backward where the mower isn't allowed to",
     "de": "ihr Plan fährt dort rückwärts, wo der Mäher es nicht darf"
+   }
+  ],
+  "PLAN_TIMEOUT": [
+   {
+    "en": "the mower was sent home before the plan was ready",
+    "when": {
+     "called_home": true
+    },
+    "de": "der Mäher wurde nach Hause geschickt, bevor der Plan fertig war"
+   },
+   {
+    "en": "the planner took too long on this area",
+    "de": "der Planer hat für diese Fläche zu lange gebraucht"
    }
   ],
   "OBSTACLES_COVER_REST": [
@@ -3255,6 +3599,12 @@
    {
     "en": "lifted in the dock",
     "de": "im Dock angehoben"
+   }
+  ],
+  "LIFTED_BRIEFLY": [
+   {
+    "en": "lifted briefly while mowing",
+    "de": "beim Mähen kurz angehoben"
    }
   ],
   "LEFT_DOCK": [
@@ -3786,6 +4136,12 @@
     "de": "nur {distance:2} m vom ersten Punkt, für die Richtung sind mindestens {limit:2} m nötig"
    }
   ],
+  "DOCK_WAY_IN": [
+   {
+    "en": "the mower didn't drive far enough in a straight line onto the contacts with an accurate position. Drive out about one meter, then straight back onto the contacts, and record the dock again.",
+    "de": "der Mäher ist nicht weit genug gerade und mit genauer Position auf die Kontakte gefahren. Fahre etwa einen Meter heraus, dann gerade zurück auf die Kontakte, und nimm das Dock noch einmal auf."
+   }
+  ],
   "REVERSING": [
    {
     "en": "reversing takes back the points ahead of it, drive forward to record",
@@ -3977,8 +4333,8 @@
   ],
   "NOT_READY": [
    {
-    "en": "the sound isn't at the mower's speaker yet, or the speaker doesn't answer yet. Wait a moment and try again",
-    "de": "der Ton ist noch nicht beim Lautsprecher des Mähers, oder der Lautsprecher antwortet noch nicht. Warte kurz und versuche es noch einmal"
+    "en": "the sound isn't at the mower's speaker yet, or the speaker doesn't answer yet. Wait a moment and try again.",
+    "de": "der Ton ist noch nicht beim Lautsprecher des Mähers, oder der Lautsprecher antwortet noch nicht. Warte kurz und versuche es noch einmal."
    }
   ],
   "TOO_LONG": [
@@ -4102,6 +4458,13 @@
   ],
   "FAILED": [
    {
+    "en": "the service isn't running. The mower tries again every minute.",
+    "when": {
+     "type": "REMOTE_ACCESS"
+    },
+    "de": "der Dienst dafür läuft nicht. Der Mäher versucht es jede Minute noch einmal."
+   },
+   {
     "en": "the mower couldn't make the change, try again",
     "when": {
      "type": "UPDATE_REFUSED"
@@ -4168,6 +4531,12 @@
    {
     "en": "the mowing areas changed while mowing, Continue makes a new plan",
     "de": "die Mähflächen haben sich beim Mähen geändert, mit Weiter wird neu geplant"
+   }
+  ],
+  "NO_WAY": [
+   {
+    "en": "no way to this spot",
+    "de": "kein Weg zu dieser Stelle"
    }
   ],
   "NO_WAY_AROUND": [
@@ -4422,6 +4791,14 @@
   ],
   "OS_TOO_OLD": [
    {
+    "en": "this kernel update needs a newer MowBite OS",
+    "when": {
+     "type": "UPDATE",
+     "component": "kernel"
+    },
+    "de": "dieses Kernel-Update braucht ein neueres MowBite OS"
+   },
+   {
     "en": "this version of the app needs a newer MowBite OS",
     "de": "diese Version der App braucht ein neueres MowBite OS"
    }
@@ -4530,8 +4907,8 @@
     "de": "der Wechsel wurde unterbrochen"
    },
    {
-    "en": "the switch was interrupted twice, the mower is back on the previous version",
-    "de": "das Umschalten wurde zweimal unterbrochen, der Mäher ist wieder bei der vorigen Version"
+    "en": "the switch was interrupted, the mower stays on the previous version",
+    "de": "das Umschalten wurde unterbrochen, der Mäher bleibt bei der vorigen Version"
    }
   ],
   "LIBRARY_MISSING": [
@@ -4566,18 +4943,25 @@
   ],
   "UNHEALTHY": [
    {
-    "en": "the mower didn't run properly with the new kernel, so it went back to the previous kernel. Keep the log for a report",
+    "en": "the mower didn't run properly with the new base system, so it went back to the previous one. Create a support package.",
+    "when": {
+     "type": "BASE_FELL_BACK"
+    },
+    "de": "mit dem neuen Grundsystem lief der Mäher nicht richtig, deshalb ist er zum bisherigen zurückgekehrt. Erstelle ein Support-Paket."
+   },
+   {
+    "en": "the mower didn't run properly with the new kernel, so it went back to the previous kernel. Create a support package.",
     "when": {
      "type": "KERNEL_FALLBACK"
     },
-    "de": "mit dem neuen Kernel lief der Mäher nicht richtig, deshalb ist er zum bisherigen Kernel zurückgekehrt. Sichere das Protokoll für eine Meldung"
+    "de": "mit dem neuen Kernel lief der Mäher nicht richtig, deshalb ist er zum bisherigen Kernel zurückgekehrt. Erstelle ein Support-Paket."
    },
    {
-    "en": "the mower didn't run properly with the new kernel, so it went back to the previous kernel. Keep the log for a report",
+    "en": "the mower didn't run properly with the new kernel, so it went back to the previous kernel. Create a support package.",
     "when": {
      "type": "KERNEL_FELL_BACK"
     },
-    "de": "mit dem neuen Kernel lief der Mäher nicht richtig, deshalb ist er zum bisherigen Kernel zurückgekehrt. Sichere das Protokoll für eine Meldung"
+    "de": "mit dem neuen Kernel lief der Mäher nicht richtig, deshalb ist er zum bisherigen Kernel zurückgekehrt. Erstelle ein Support-Paket."
    },
    {
     "en": "the mower doesn't run properly with the new kernel",
@@ -4588,56 +4972,63 @@
     "de": "mit dem neuen Kernel läuft der Mäher nicht richtig"
    },
    {
-    "en": "MowBite OS didn't run properly after the update, the mower went back to the previous version",
-    "de": "MowBite OS lief nach dem Update nicht richtig, der Mäher ist zur vorigen Version zurückgekehrt"
+    "en": "the mower didn't run properly after the update",
+    "de": "der Mäher lief nach dem Update nicht richtig"
    }
   ],
   "COUNT_EXHAUSTED": [
    {
-    "en": "the new kernel didn't start properly, so the previous kernel runs again. Keep the log for a report",
-    "de": "der neue Kernel ist nicht richtig gestartet, deshalb läuft wieder der bisherige Kernel. Sichere das Protokoll für eine Meldung"
+    "en": "the new base system didn't start properly, so the previous one is running again. Create a support package.",
+    "when": {
+     "type": "BASE_FELL_BACK"
+    },
+    "de": "das neue Grundsystem ist nicht richtig gestartet, deshalb läuft wieder das bisherige. Erstelle ein Support-Paket."
+   },
+   {
+    "en": "the new kernel didn't start properly, so the previous kernel runs again. Create a support package.",
+    "de": "der neue Kernel ist nicht richtig gestartet, deshalb läuft wieder der bisherige Kernel. Erstelle ein Support-Paket."
    }
   ],
   "NOT_BOOT_KERNEL": [
    {
-    "en": "the mower started differently than expected, so it didn't start the new kernel. Install the kernel update again",
-    "de": "der Mäher ist anders gestartet als erwartet und hat den neuen Kernel deshalb nicht gestartet. Installiere das Kernel-Update noch einmal"
+    "en": "the mower started differently than expected, so it didn't start the new kernel. Install the kernel update again.",
+    "de": "der Mäher ist anders gestartet als erwartet und hat den neuen Kernel deshalb nicht gestartet. Installiere das Kernel-Update noch einmal."
    }
   ],
   "NO_MODULES": [
    {
-    "en": "parts of the new kernel were missing on the mower, so the previous kernel runs again. Install the kernel update again",
-    "de": "zum neuen Kernel fehlten Teile auf dem Mäher, deshalb läuft wieder der bisherige Kernel. Installiere das Kernel-Update noch einmal"
+    "en": "parts of the new kernel were missing on the mower, so the previous kernel runs again. Install the kernel update again.",
+    "de": "zum neuen Kernel fehlten Teile auf dem Mäher, deshalb läuft wieder der bisherige Kernel. Installiere das Kernel-Update noch einmal."
    }
   ],
   "SELECTION_DAMAGED": [
    {
-    "en": "the mower couldn't read which kernel to start, so it started the previous one. Install the kernel update again",
-    "de": "der Mäher konnte nicht lesen, welcher Kernel starten soll, und hat den bisherigen gestartet. Installiere das Kernel-Update noch einmal"
+    "en": "the mower couldn't read which kernel to start, so it started the previous one. Install the kernel update again.",
+    "de": "der Mäher konnte nicht lesen, welcher Kernel starten soll, und hat den bisherigen gestartet. Installiere das Kernel-Update noch einmal."
    }
   ],
   "SHA_MISMATCH": [
    {
-    "en": "the stored kernel was damaged, so the mower started the previous kernel. Install the kernel update again",
-    "de": "der gespeicherte Kernel war beschädigt, deshalb hat der Mäher den bisherigen Kernel gestartet. Installiere das Kernel-Update noch einmal"
+    "en": "the stored kernel was damaged, so the mower started the previous kernel. Install the kernel update again.",
+    "de": "der gespeicherte Kernel war beschädigt, deshalb hat der Mäher den bisherigen Kernel gestartet. Installiere das Kernel-Update noch einmal."
    }
   ],
   "STARTER_DEVICE": [
    {
-    "en": "the mower didn't find the storage of the new kernel and started the previous kernel. Install the kernel update again. If it stays so, keep the log for a report",
-    "de": "der Mäher hat den Speicher des neuen Kernels nicht gefunden und den bisherigen Kernel gestartet. Installiere das Kernel-Update noch einmal. Bleibt es dabei, sichere das Protokoll für eine Meldung"
+    "en": "the mower didn't find the storage of the new kernel and started the previous kernel. Install the kernel update again. If this continues, create a support package.",
+    "de": "der Mäher hat den Speicher des neuen Kernels nicht gefunden und den bisherigen Kernel gestartet. Installiere das Kernel-Update noch einmal. Bleibt es dabei, erstelle ein Support-Paket."
    }
   ],
   "STARTER_ERROR": [
    {
-    "en": "something went wrong when the new kernel was started, so the previous kernel runs again. Install the kernel update again. If it stays so, keep the log for a report",
-    "de": "beim Start des neuen Kernels ist ein Fehler aufgetreten, deshalb läuft wieder der bisherige Kernel. Installiere das Kernel-Update noch einmal. Bleibt es dabei, sichere das Protokoll für eine Meldung"
+    "en": "something went wrong when the new kernel was started, so the previous kernel runs again. Install the kernel update again. If this continues, create a support package.",
+    "de": "beim Start des neuen Kernels ist ein Fehler aufgetreten, deshalb läuft wieder der bisherige Kernel. Installiere das Kernel-Update noch einmal. Bleibt es dabei, erstelle ein Support-Paket."
    }
   ],
   "STARTER_IO": [
    {
-    "en": "the mower couldn't read the new kernel and started the previous one. Install the kernel update again. If it stays so, keep the log for a report",
-    "de": "der Mäher konnte den neuen Kernel nicht lesen und hat den bisherigen gestartet. Installiere das Kernel-Update noch einmal. Bleibt es dabei, sichere das Protokoll für eine Meldung"
+    "en": "the mower couldn't read the new kernel and started the previous one. Install the kernel update again. If this continues, create a support package.",
+    "de": "der Mäher konnte den neuen Kernel nicht lesen und hat den bisherigen gestartet. Installiere das Kernel-Update noch einmal. Bleibt es dabei, erstelle ein Support-Paket."
    }
   ],
   "KERNEL_FELL_BACK": [
@@ -4648,14 +5039,44 @@
   ],
   "KERNEL_WRITE_FAILED": [
    {
-    "en": "the new kernel couldn't be stored. The mower keeps running unchanged. Try again later. If it stays so, keep the log for a report",
-    "de": "der neue Kernel konnte nicht gespeichert werden. Der Mäher läuft unverändert weiter. Versuche es später noch einmal. Bleibt es dabei, sichere das Protokoll für eine Meldung"
+    "en": "the new kernel couldn't be stored. The mower keeps running unchanged. Try again later. If this continues, create a support package.",
+    "de": "der neue Kernel konnte nicht gespeichert werden. Der Mäher läuft unverändert weiter. Versuche es später noch einmal. Bleibt es dabei, erstelle ein Support-Paket."
    }
   ],
   "KERNEL_CONFIRM_NEEDED": [
    {
-    "en": "a kernel update restarts the mower, so it needs a confirmation in the app. Start the kernel update in the MowBite app",
-    "de": "ein Kernel-Update startet den Mäher neu und braucht deshalb eine Bestätigung in der App. Starte das Kernel-Update in der MowBite-App"
+    "en": "a kernel update restarts the mower, so it needs a confirmation in the app. Start the kernel update in the MowBite app.",
+    "de": "ein Kernel-Update startet den Mäher neu und braucht deshalb eine Bestätigung in der App. Starte das Kernel-Update in der MowBite-App."
+   }
+  ],
+  "BASE_FELL_BACK": [
+   {
+    "en": "the new base system didn't run properly, so the mower went back to the previous one",
+    "de": "das neue Grundsystem lief nicht richtig, deshalb ist der Mäher zum bisherigen zurückgekehrt"
+   }
+  ],
+  "BASE_WRITE_FAILED": [
+   {
+    "en": "the new base system couldn't be saved. The mower keeps running as before. Try again later. If this continues, create a support package.",
+    "de": "das neue Grundsystem konnte nicht gespeichert werden. Der Mäher läuft unverändert weiter. Versuche es später noch einmal. Bleibt es dabei, erstelle ein Support-Paket."
+   }
+  ],
+  "BASE_CONFIRM_NEEDED": [
+   {
+    "en": "a base system update restarts the mower, so it needs confirmation. Start it in the MowBite app.",
+    "de": "ein Update des Grundsystems startet den Mäher neu und braucht deshalb eine Bestätigung. Starte es in der MowBite-App."
+   }
+  ],
+  "BASE_STILL_NEEDED": [
+   {
+    "en": "an installed update or the running kernel needs the newer base system. Roll that back first, then the base system.",
+    "de": "ein installiertes Update oder der laufende Kernel braucht das neuere Grundsystem. Setze zuerst das zurück, dann das Grundsystem."
+   }
+  ],
+  "HOST_TOO_OLD": [
+   {
+    "en": "this update needs a newer version of MowBite Host. Update MowBite Host first.",
+    "de": "dieses Update braucht einen neueren MowBite Host. Aktualisiere zuerst MowBite Host."
    }
   ],
   "NOT_CHARGING": [
@@ -4672,7 +5093,21 @@
   ],
   "NO_FIREWALL": [
    {
-    "en": "the mower couldn't set up the protection for its Wi-Fi, so it stays off. Restart the mower; if that doesn't help, make a support package.",
+    "en": "the mower couldn't set up protection for it. Restart the mower. If that doesn't help, create a support package.",
+    "when": {
+     "type": "REMOTE_ACCESS"
+    },
+    "de": "der Mäher konnte den Schutz dafür nicht einrichten. Starte ihn neu. Hilft das nicht, erstelle ein Support-Paket."
+   },
+   {
+    "en": "the mower couldn't set up protection for it. Restart the mower. If that doesn't help, create a support package.",
+    "when": {
+     "type": "UPDATE_REFUSED"
+    },
+    "de": "der Mäher konnte den Schutz dafür nicht einrichten. Starte ihn neu. Hilft das nicht, erstelle ein Support-Paket."
+   },
+   {
+    "en": "the mower couldn't set up the protection for its Wi-Fi, so it stays off. Restart the mower; if that doesn't help, create a support package.",
     "de": "der Mäher konnte den Schutz für sein WLAN nicht einrichten, deshalb bleibt es aus. Starte den Mäher neu. Hilft das nicht, erstelle ein Support-Paket."
    }
   ],
@@ -4712,6 +5147,12 @@
     "de": "der Mäher konnte sein WLAN nicht öffnen. Er versucht es in ein paar Minuten noch einmal. Klappt es weiterhin nicht, starte den Mäher neu."
    }
   ],
+  "ROUTER_SILENT": [
+   {
+    "en": "your router isn't responding to the mower. The extender comes back on after 10 minutes, once the router responds. If this happens twice in a day, it stays off until you turn it back on.",
+    "de": "dein Router antwortet dem Mäher nicht. Der Repeater kommt nach 10 Minuten zurück, sobald der Router antwortet. Beim zweiten Mal an einem Tag bleibt er aus, bis du ihn wieder einschaltest."
+   }
+  ],
   "HELPER_FAILED": [
    {
     "en": "the mower couldn't connect the devices on its Wi-Fi to your home network. It tries again shortly; if it keeps failing, restart the mower.",
@@ -4726,8 +5167,118 @@
   ],
   "LOGIN": [
    {
+    "en": "this service only shows its list with a login",
+    "when": {
+     "type": "NTRIP_REFUSED"
+    },
+    "de": "dieser Dienst zeigt seine Liste nur mit Anmeldung"
+   },
+   {
     "en": "the login was turned off, so the extender is off. Turn the login back on in Settings › Mower › Login.",
     "de": "der Login wurde ausgeschaltet, deshalb ist der Repeater aus. Schalte den Login unter Einstellungen › Mäher › Login wieder ein."
+   }
+  ],
+  "NO_LIST": [
+   {
+    "en": "this service doesn't offer a list",
+    "de": "dieser Dienst gibt keine Liste heraus"
+   }
+  ],
+  "UNREACHABLE": [
+   {
+    "en": "the service didn't respond in time",
+    "de": "der Dienst hat nicht rechtzeitig geantwortet"
+   }
+  ],
+  "NOT_IN_OS": [
+   {
+    "en": "this version of MowBite OS doesn't support it yet. Install the latest update.",
+    "de": "diese Version von MowBite OS kann das noch nicht. Installiere das neueste Update."
+   }
+  ],
+  "NO_BROKER": [
+   {
+    "en": "the mower will set it up once it's idle",
+    "de": "der Mäher richtet ihn ein, sobald er nichts mehr zu tun hat"
+   }
+  ],
+  "NO_TUN": [
+   {
+    "en": "the mower's system doesn't support it. Install the latest kernel update if there is one.",
+    "de": "das System des Mähers kann das nicht. Installiere das neueste Kernel-Update, falls es eins gibt."
+   }
+  ],
+  "NO_INTERNET": [
+   {
+    "en": "the mower didn't get a sign-in page. Check its Wi-Fi and try again.",
+    "de": "der Mäher hat keine Anmeldeseite bekommen. Prüfe sein WLAN und versuche es noch einmal."
+   }
+  ],
+  "HOME_ONLY": [
+   {
+    "en": "STOP was pressed on the mower, or the mower was lifted. You can only reset this emergency stop at home.",
+    "when": {
+     "type": "EMERGENCY_RESET_REFUSED"
+    },
+    "de": "Am Mäher wurde STOP gedrückt oder er wurde angehoben. Diesen Notaus kannst du nur zu Hause zurücksetzen."
+   },
+   {
+    "en": "This only works while you're connected to the mower at home.",
+    "de": "Das geht nur, wenn du zu Hause mit dem Mäher verbunden bist."
+   }
+  ],
+  "MAP_FRAME_OPEN": [
+   {
+    "en": "some areas or the dock still need your answer. Open the map and answer how each remaining area and the dock were created.",
+    "de": "bei Flächen oder beim Dock fehlt noch deine Antwort. Öffne die Karte und beantworte für jede ungeklärte Fläche und das Dock, wie sie entstanden sind."
+   }
+  ],
+  "MAP_FRAME": [
+   {
+    "en": "the map is from a different version or another program",
+    "de": "die Karte stammt aus einer anderen Version oder einem anderen Programm"
+   }
+  ],
+  "NO_MAP": [
+   {
+    "en": "there is no map yet",
+    "de": "noch keine Karte vorhanden"
+   }
+  ],
+  "BACKUPS_FULL": [
+   {
+    "en": "no space left. Delete an old backup first.",
+    "de": "kein Platz mehr. Lösche zuerst eine alte Sicherung."
+   }
+  ],
+  "UNKNOWN_BACKUP": [
+   {
+    "en": "this backup no longer exists",
+    "de": "diese Sicherung gibt es nicht mehr"
+   }
+  ],
+  "BACKUP_DATUM": [
+   {
+    "en": "the backup belongs to a different reference point",
+    "de": "die Sicherung gehört zu einem anderen Bezugspunkt"
+   }
+  ],
+  "BACKUP_FAILED": [
+   {
+    "en": "the current map couldn't be backed up",
+    "de": "die aktuelle Karte ließ sich nicht sichern"
+   }
+  ],
+  "UNKNOWN_AREA": [
+   {
+    "en": "this no longer exists on the mower",
+    "de": "auf dem Mäher gibt es das nicht mehr"
+   }
+  ],
+  "NOT_OPEN": [
+   {
+    "en": "the question has already been answered",
+    "de": "die Frage ist schon beantwortet"
    }
   ],
   "LOGIN_OPEN": [
@@ -4784,14 +5335,14 @@
   ],
   "PHOTO_GONE": [
    {
-    "en": "the mower no longer has this photo. It keeps only the latest emergency photos for a limited time, and switching emergency photos off deletes them all",
-    "de": "der Mäher hat dieses Foto nicht mehr. Er behält nur die neuesten Notaus-Fotos für eine begrenzte Zeit, und mit dem Ausschalten der Notaus-Fotos löscht er alle"
+    "en": "the mower no longer has this photo. It keeps only the latest emergency photos for a limited time, and switching emergency photos off deletes them all.",
+    "de": "der Mäher hat dieses Foto nicht mehr. Er behält nur die neuesten Notaus-Fotos für eine begrenzte Zeit, und mit dem Ausschalten der Notaus-Fotos löscht er alle."
    }
   ],
   "NO_TRIAL_KERNEL": [
    {
-    "en": "there's no kernel on the mower that the installer wrote for a test. Write the kernel again with the installer",
-    "de": "auf dem Mäher liegt kein Kernel, den der Installer zum Testen geschrieben hat. Schreibe den Kernel mit dem Installer noch einmal"
+    "en": "there's no kernel on the mower that the installer wrote for a test. Write the kernel again with the installer.",
+    "de": "auf dem Mäher liegt kein Kernel, den der Installer zum Testen geschrieben hat. Schreibe den Kernel mit dem Installer noch einmal."
    }
   ],
   "NO_PASSWORD": [
@@ -5087,6 +5638,12 @@
    {
     "en": "its response topic is not rpc/response/ and a token",
     "de": "ihr Antwort-Topic ist nicht rpc/response/ mit einem Token"
+   }
+  ],
+  "NOT_STARTER": [
+   {
+    "en": "this step was started on a different device, or the app has been reopened since then. Continue on the other device, or cancel the step and start it again here.",
+    "de": "dieser Schritt wurde auf einem anderen Gerät gestartet, oder die App wurde seitdem neu geöffnet. Mach auf dem anderen Gerät weiter, oder brich den Schritt ab und starte ihn hier neu."
    }
   ],
   "OTHER_FIRMWARE": [
@@ -5698,8 +6255,8 @@
   ],
   "SAFETY_AIR": [
    {
-    "en": "the steps with the mower jacked up have to pass first",
-    "de": "erst müssen die Schritte mit aufgebocktem Mäher bestanden sein"
+    "en": "every other safety check has to pass first, including the blade check",
+    "de": "erst müssen alle anderen Sicherheitsprüfungen bestanden sein, auch die fürs Messer"
    }
   ],
   "SAFETY_STEPS": [
@@ -5749,6 +6306,12 @@
    {
     "en": "the emergency stop of the step couldn't be cleared",
     "de": "der Notaus des Schritts ließ sich nicht zurücksetzen"
+   }
+  ],
+  "STOP_NEEDED": [
+   {
+    "en": "values less strict than factory settings only work if you pressed STOP on the mower shortly beforehand. Press STOP, reset the emergency stop, and save again.",
+    "de": "lockerere Werte als ab Werk gehen nur, wenn du kurz vorher STOP am Mäher gedrückt hast. Drücke STOP, hebe den Notaus auf und speichere noch einmal."
    }
   ],
   "DATUM": [

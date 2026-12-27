@@ -59,12 +59,10 @@ const BUNDLES = [
       '@/components/gardenPictures': 'src/components/gardenPictures.tsx',
       '@/components/gardenLook': 'src/components/gardenLook.tsx',
       '@/components/gardenLife': 'src/components/gardenLife.tsx',
-      '@/components/gardenWeather': 'src/components/gardenWeather.tsx',
       '@/lib/geometry': 'src/lib/geometry.ts',
       '@/lib/mowStripes': 'src/lib/mowStripes.ts',
       '@/lib/mowerBody': 'src/lib/mowerBody.ts',
       '@/lib/sun': 'src/lib/sun.ts',
-      '@/lib/weatherCodes': 'src/lib/weatherCodes.ts',
       // the real edges' polygon clipping (Boost Software License)
       'clipper-lib': CLIPPER,
     },
@@ -105,7 +103,6 @@ const BUNDLES = [
       '@/lib/mowerBody': 'src/lib/mowerBody.ts',
       '@/lib/coverage': 'src/lib/coverage.ts',
       '@/lib/stats': 'src/lib/stats.ts',
-      '@/hooks/useWeather': 'src/hooks/useWeather.ts',
       'clipper-lib': CLIPPER,
     },
     stubs: {
@@ -162,7 +159,7 @@ function dashboardCss() {
   );
   // the garden's life on the map (MapView.module.css): its layers, cuts, stones and shadows
   const map = cssRules(fs.readFileSync(path.join(app, 'src/components/MapView.module.css'), 'utf8')).filter(([selector]) =>
-    /gardenLife|gardenLight|crownLight|data-weather|\.stones|\.cuts|cutThere|cutBack|stoneTop|thingShadow|mowerUnder/.test(selector),
+    /gardenLife|gardenLight|crownLight|\.stones|\.cuts|cutThere|cutBack|stoneTop|thingShadow|mowerUnder/.test(selector),
   );
   const all = [...theme, ...page.map(([, rule]) => rule), ...map.map(([, rule]) => rule)].join('\n\n');
   return `export const DASHBOARD_CSS = ${JSON.stringify(all)};`;

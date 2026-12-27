@@ -312,7 +312,6 @@ hide:              # what the status leaves out: gps, speed, progress, charging,
 | --- | --- |
 | **Like your MowBite** | The map has the colours, the mower and dock icon, the garden style with the pictures picked for the areas, the real edges and the mower's outline. |
 | **Animated icons** | New in 0.8.15: the mower and dock icons animate just like in MowBite while the mower is driving or heading to the dock, and a small symbol shows when it's charging. They stop a few seconds after the mower does, and stay off with `blur: false` or when your device is set to reduced motion. |
-| **Weather on the lawn** | New in 0.8.15: rain, snow, and frost on the lawn in the garden style, when season and weather are turned on in MowBite. |
 | **Pictures from the mower** | With the MowBite address set and a MowBite that serves its pictures (1.4.0-beta.7 and newer) the card takes them from the mower, else the ones that came with the integration. The mower's pictures run in a sandbox of their own, they can't reach Home Assistant. |
 | **Garden style without the app** | The pictures go by the areas' names: an area called "tree" or "Baum" gets a tree, "table" a table, "parasol" a parasol. |
 | **Decorations** | MowBite's decorations, areas that are only a picture (the beds round the lawn the mower never reaches), are drawn like obstacles, and pictures set by themselves (a grill, a heater) where they stand. The integration leaves both out. |

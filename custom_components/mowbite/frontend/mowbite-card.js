@@ -595,14 +595,10 @@ function cleanArt(op, result) {
   }
   if (op === 'life') {
     for (const key of ['defs', 'lawn', 'things', 'stones', 'sky', 'canopies']) out[key] = cleanSvg(out[key]);
-    out.weather = LAWN_WEATHER.has(out.weather) ? out.weather : null;
     out.covers = cleanCovers(out.covers);
   }
   return out;
 }
-
-// what lies on the garden's lawn (ART_API 4), the lines over it change their colors with it
-const LAWN_WEATHER = new Set(['snow', 'wet', 'frost']);
 
 // a real station (m): how long it is, and its contacts from its front (pins) or its middle behind the point of a mower
 // that backs in (behind, ART_API 5)
@@ -697,8 +693,7 @@ function cleanSvgText(text) {
 }
 
 // per mower: the pictures it draws with, the mower's own once its MowBite serves pictures this card knows (ART_API 1,
-// 2 with the garden's life, 4 with the weather on its lawn, 5 with icons that move), else the ones that came with the
-// integration
+// 2 with the garden's life, 5 with icons that move), else the ones that came with the integration
 const ART_APIS = [1, 2, 3, 4, 5];
 // how long a card waits for the mower's own pictures before it draws with the integration's (ms)
 const ART_WAIT = 8000;
@@ -1053,29 +1048,7 @@ const MAP_STYLE = `
     fill-opacity: 0.2;
   }
 
-  /* the weather on the lawn, from here on as in the app until mowbite-app.js is built from an app that has it: light
-     lines get lost on frost and even more on snow */
-  .garden[data-weather='frost'] .planTodo {
-    stroke-opacity: 0.62;
-  }
-
-  .garden[data-weather='snow'] .planTodo {
-    stroke: #24465f;
-    stroke-opacity: 0.62;
-  }
-
-  .garden[data-weather='snow'] .realEdge {
-    stroke: #4c6178;
-    stroke-opacity: 0.8;
-  }
-
-  .garden[data-weather='snow'] .track,
-  .garden[data-weather='snow'] .transit {
-    stroke: #3f9a2e;
-    stroke-opacity: 0.85;
-  }
-
-  /* a crown once more in the light's color */
+  /* a crown once more in the light's color, as in the app until mowbite-app.js is built from one that has it */
   .crownLight [fill]:not([fill='none']),
   .crownLight [style*='fill'] {
     fill: currentColor !important;
@@ -1711,11 +1684,11 @@ class MowbiteMap {
   }
 
   // what the garden's life goes by besides the map (the app's LifeInput): settings.garden, the place on earth, the
-  // weather, rain, the last jobs. drawn again when one of them changes, the time every 5 minutes like the app, the
-  // mower's light at night and the live cuts while it drives every 10 s (30 s on a light card)
+  // last jobs. drawn again when one of them changes, the time every 5 minutes like the app, the mower's light at night
+  // and the live cuts while it drives every 10 s (30 s on a light card)
   setLife(life) {
     const now = Date.now();
-    const key = JSON.stringify([life.garden, life.datum, life.weather, life.rain, life.jobsAt, Math.floor(now / 300000)]);
+    const key = JSON.stringify([life.garden, life.datum, life.jobsAt, Math.floor(now / 300000)]);
     const moving = this.lifeParts && (this.lifeParts.growth || this.lifeDark) && life.driving;
     this.life = life;
     if (key !== this.lifeKey || (moving && now - (this.lifeAt ?? 0) > (this.light ? 30000 : 10000))) {
@@ -1788,11 +1761,7 @@ class MowbiteMap {
       const edges = art?.edges;
       const isGarden = garden && !!art;
       // the garden's colors on every layer, its paving under the ground
-      for (const svg of this.svgs) {
-        svg.classList.toggle('garden', isGarden);
-        // the lines' colors go by what lies on the lawn
-        svg.dataset.weather = life?.weather ?? '';
-      }
+      for (const svg of this.svgs) svg.classList.toggle('garden', isGarden);
       // the page shows a little through the garden's paving, like in the app
       this.section.classList.toggle('gardenMap', isGarden);
       // the real edges in metres (the card's own loop) or in the 400 square (the app's garden)
@@ -1869,7 +1838,7 @@ class MowbiteMap {
       const art = await worked;
       if (!current()) return;
       if (!life) return show(art, null);
-      // the garden's life changes with the day and the weather: the last one kept right away on a new page, worked
+      // the garden's life changes with the day: the last one kept right away on a new page, worked
       // out anew after it
       if (!this.gardenDrawn) {
         const kept = keptArt('life', await gardenGet(`life:${key}`));
@@ -1918,8 +1887,6 @@ class MowbiteMap {
       uid: this.uid,
       now: Date.now(),
       datum: life.datum ?? undefined,
-      weather: life.weather ?? undefined,
-      rain: !!life.rain,
       mower: this.pose ? {x: this.pose.x, y: this.pose.y} : undefined,
       jobs: parts.growth ? (life.jobs ?? []) : [],
       track,
@@ -2524,31 +2491,17 @@ class Dashboard {
   }
 
   // what the garden's life goes by (settings.garden on in the garden style): the last 5 jobs for the lawn's growth,
-  // asked again after each job and every half hour, the weather for the season every 20 minutes (only with the
-  // weather on in the app, like there)
+  // asked again after each job and every half hour
   life(settings, datum, driving) {
-    const garden = settings?.mapStyle === 'garden' ? settings.garden : null;
-    if (!garden) return {garden: null};
+    if (settings?.mapStyle !== 'garden' || !settings.garden) return {garden: null};
+    // a mower's pictures from before MowBite 1.5.0-preview.40 still draw the season and its weather on the lawn
+    const {season: _, ...garden} = settings.garden;
     const now = Date.now();
     if (garden.growth && !this.jobsAsking && (!this.jobsAt || now - this.jobsAt > 30 * 60000 || (this.wasDriving && !driving))) {
       void this.loadJobs();
     }
     this.wasDriving = driving;
-    if (settings.weather && garden.season && datum && !this.weatherAsking && (!this.weatherAt || now - this.weatherAt > 20 * 60000)) {
-      this.weatherAsking = true;
-      this.app.weather
-        .loadWeather(datum.lat, datum.lon)
-        .then((w) => {
-          this.weather = w;
-          this.changed();
-        })
-        .catch(() => {})
-        .finally(() => {
-          this.weatherAsking = false;
-          this.weatherAt = Date.now();
-        });
-    }
-    return {garden, datum, weather: settings.weather ? this.weather : undefined, jobs: this.jobs ?? [], jobsAt: this.jobsAt};
+    return {garden, datum, jobs: this.jobs ?? [], jobsAt: this.jobsAt};
   }
 
   // the last five jobs' tracks like the app's (position.history.list, newest first, a resumed job only once)
@@ -3704,7 +3657,7 @@ class MowbiteCard extends HTMLElement {
         const pose = data.position ?? state.pose;
         this._map.setPose(pose && finite(pose.x, pose.y) ? {...pose, heading: finite(pose.heading) ? pose.heading : 0} : null, emergency);
         this._map.setTodo(progress?.todo ?? null);
-        if (dash) this._map.setLife({...dash.life(this._look(), data.datum, driving), rain: !!state.rain_detected, driving});
+        if (dash) this._map.setLife({...dash.life(this._look(), data.datum, driving), driving});
       });
     }
 

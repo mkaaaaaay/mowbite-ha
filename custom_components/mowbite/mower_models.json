@@ -1,6 +1,18 @@
 {
-  "source": "MowBite v1.5.0-preview.37",
+  "source": "MowBite v1.5.0-preview.40",
   "models": [
+    {
+      "key": "yf-nx-series",
+      "label": "YardForce NX60 / NX80 / NX100",
+      "sizes": {
+        "width": 0.42,
+        "front": 0.43,
+        "rear": 0.16,
+        "blade": 0.18,
+        "bladeAhead": 0.185,
+        "bladeOffset": 0
+      }
+    },
     {
       "key": "yf-nx",
       "label": "YardForce NX60 / NX80 / NX100",
