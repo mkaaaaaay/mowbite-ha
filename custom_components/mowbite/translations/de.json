@@ -155,6 +155,7 @@
             "state": {
               "alarm": "Diebstahlalarm",
               "alarm_cleared": "Alarm aufgehoben",
+              "alarm_settings": "Alarm-Einstellungen geändert",
               "area_skipped": "Fläche übersprungen",
               "area_started": "Fläche begonnen",
               "booted": "Mäher gestartet",
@@ -170,6 +171,8 @@
               "docking_retry": "Andock-Versuch",
               "emergency": "Notaus",
               "emergency_cleared": "Notaus aufgehoben",
+              "firmware_failed": "Firmware-Update fehlgeschlagen",
+              "firmware_updated": "Firmware aktualisiert",
               "fully_charged": "Voll geladen",
               "gps_lost": "GPS verloren",
               "heading_home": "Fährt nach Hause",

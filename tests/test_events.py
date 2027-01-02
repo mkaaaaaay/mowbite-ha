@@ -170,6 +170,9 @@ def test_every_type_fired_is_declared() -> None:
         {"type": "CHARGING_LOST", "reason": "NO_DOCK_CONTACT"},
         {"type": "CHARGING_SLOW", "current": 0.2, "limit": 0.5, "battery_percentage": 12},
         {"type": "KERNEL_FELL_BACK", "reason": "COUNT_EXHAUSTED", "release": "6.12.1"},
+        {"type": "FIRMWARE_UPDATED", "board": "rtk", "from": "1.0", "to": "1.1"},
+        {"type": "FIRMWARE_FAILED", "board": "rtk", "reason": "WRITE_FAILED"},
+        {"type": "ALARM_SETTINGS", "what": "off"},
     ]
     fired = {interpret(e, "MOWING", EN)[0] for e in events}
     assert fired == set(EVENT_TYPES)

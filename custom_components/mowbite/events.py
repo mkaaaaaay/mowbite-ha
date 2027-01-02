@@ -66,6 +66,11 @@ EVENT_TYPES = [
     "charging_slow",
     # MowBite OS: a kernel update didn't stay, the mower runs the kernel from before
     "kernel_fell_back",
+    # MowBite OS: new firmware on one of the mower's boards runs and is tested, or didn't get through
+    "firmware_updated",
+    "firmware_failed",
+    # MowBite OS: the theft alarm turned on or off, paused, its settings or its code changed
+    "alarm_settings",
 ]
 
 # what an event of MowBite OS carries around its reason, the rest of its fields are the reason's numbers
@@ -140,6 +145,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "charging_lost": "Not charging",
         "charging_slow": "Charging only slowly (battery cold or deeply discharged)",
         "kernel_fell_back": "Kernel went back",
+        "firmware_updated": "Firmware updated",
+        "firmware_failed": "Firmware update failed",
+        "alarm_settings": "Alarm settings changed",
         "reason_path_failed": "couldn't follow the path",
         "reason_approach_failed": "approach failed",
         "reason_dock_failed": "no contact with the charger",
@@ -207,6 +215,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "charging_lost": "Lädt nicht",
         "charging_slow": "Lädt nur schwach (Akku kalt oder tiefentladen)",
         "kernel_fell_back": "Kernel zurückgesetzt",
+        "firmware_updated": "Firmware aktualisiert",
+        "firmware_failed": "Firmware-Update fehlgeschlagen",
+        "alarm_settings": "Alarm-Einstellungen geändert",
         "reason_path_failed": "konnte dem Weg nicht folgen",
         "reason_approach_failed": "Anfahrt fehlgeschlagen",
         "reason_dock_failed": "kein Kontakt zur Ladestation",
@@ -392,6 +403,12 @@ def interpret(event: dict[str, Any], state: str | None, texts: Texts) -> tuple[s
             return told("charging_slow", SEVERITY_INFO)
         case "KERNEL_FELL_BACK":
             return told("kernel_fell_back", SEVERITY_WARNING)
+        case "FIRMWARE_UPDATED":
+            return told("firmware_updated", SEVERITY_INFO)
+        case "FIRMWARE_FAILED":
+            return told("firmware_failed", SEVERITY_ERROR)
+        case "ALARM_SETTINGS":
+            return told("alarm_settings", SEVERITY_INFO)
         case "DOCKING":
             why = home_reason(reason)
             value = _number(reason)

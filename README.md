@@ -246,7 +246,9 @@ a look, and the mower going back to OpenMower. From MowBite OS api 105 also: a p
 lost there again and again, or by you) and mowed later at the end of the area, all areas done and job dropped with
 the pieces left unmowed, from api 107 someone talking over the mower's speaker and stopping, from api 111 waiting
 until the sensor behind the mower sees before backing up on a strip, not charging on the dock or charging only slowly
-(api 112), and from api 115 a kernel update that went back to the kernel from before.
+(api 112), from api 115 a kernel update that went back to the kernel from before, from api 140 whether a
+firmware update for one of the Tron's boards succeeded, or failed with the reason, and from api 151 when the theft
+alarm is turned on, off, or paused, or its settings or code change.
 
 An emergency stop is told once it has lasted 10 seconds, like MowBite's own notifications do it, also one that is on
 when Home Assistant starts. A navigation error is told only when the mower doesn't head home right after it
@@ -348,7 +350,8 @@ you want to hear about. Every message has buttons to snooze for an hour or until
 emergency stop, docking failed, a theft alarm) still come then. A switch pauses all of them as long as you like.
 Errors and a theft alarm come through as time-sensitive on iOS and with high priority on Android. A blueprint you
 have from before doesn't know the newer events (the theft alarm from 0.8.7, the ones of MowBite OS api 101 to 112
-from 0.8.8, the kernel update from 0.8.9): import it again over the old one.
+from 0.8.8, the kernel update from 0.8.9, firmware updates and theft alarm changes from
+0.8.19): import it again to replace the old one.
 
 ## How it works
 

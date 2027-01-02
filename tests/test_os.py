@@ -293,6 +293,31 @@ def test_kernel_fell_back() -> None:
     assert interpret(event, "IDLE", Texts("en"))[1]["message"].startswith("Kernel went back")
 
 
+def test_firmware_of_a_board() -> None:
+    event = {"type": "FIRMWARE_FAILED", "severity": "error", "resume": "user", "board": "chassis", "reason": "FIRMWARE_LOCKED"}
+    kind, attributes = interpret(event, "IDLE", Texts("de"))
+    assert (kind, attributes["severity"], attributes["board"]) == ("firmware_failed", "error", "chassis")
+    assert attributes["message"].startswith("Firmware-Update fehlgeschlagen: die neue Firmware ist noch nicht fertig geprüft")
+    assert interpret(event, "IDLE", Texts("en", Reasons()))[1]["message"] == "Firmware update failed: firmware locked"
+    event = {"type": "FIRMWARE_UPDATED", "severity": "info", "resume": "auto", "board": None, "from": None, "to": "1.1"}
+    kind, attributes = interpret(event, "IDLE", Texts("de"))
+    assert (kind, attributes["message"], attributes["to"]) == ("firmware_updated", "Firmware aktualisiert", "1.1")
+    assert not {"board", "from"} & set(attributes)
+
+
+def test_alarm_settings() -> None:
+    said = {}
+    for what in ("off", "on", "paused", "resumed", "code_set", "code_removed", "code_locked", "changed"):
+        event = {"type": "ALARM_SETTINGS", "what": what, "severity": "info", "resume": "auto", "x": 1.5, "y": 2.5}
+        kind, attributes = interpret(event, "IDLE", Texts("de"))
+        assert (kind, attributes["what"]) == ("alarm_settings", what)
+        # where the mower stands stays in the app
+        assert not {"x", "y"} & set(attributes)
+        said[what] = attributes["message"]
+    assert said["off"] == "Alarm ausgeschaltet" and said["changed"] == "Alarm-Einstellungen geändert"
+    assert len(set(said.values())) == 8
+
+
 async def test_idle_doing_something_unknown_is_not_docked(hass: HomeAssistant, mower: Mower) -> None:
     assert hass.states.get(MOWER).state == "docked"
     send(mower, "robot_state/json", {**ROBOT_STATE, "current_sub_state": "DANCING"})

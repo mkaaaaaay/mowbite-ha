@@ -155,6 +155,7 @@
             "state": {
               "alarm": "Theft alarm",
               "alarm_cleared": "Alarm cleared",
+              "alarm_settings": "Alarm settings changed",
               "area_skipped": "Area skipped",
               "area_started": "Area started",
               "booted": "Mower started",
@@ -170,6 +171,8 @@
               "docking_retry": "Docking retry",
               "emergency": "Emergency stop",
               "emergency_cleared": "Emergency cleared",
+              "firmware_failed": "Firmware update failed",
+              "firmware_updated": "Firmware updated",
               "fully_charged": "Fully charged",
               "gps_lost": "GPS lost",
               "heading_home": "Heading home",

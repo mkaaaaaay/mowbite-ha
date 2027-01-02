@@ -1254,6 +1254,33 @@
     }
    ]
   },
+  "FIRMWARE": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Firmware update",
+     "de": "Firmware-Update"
+    }
+   ]
+  },
+  "FIRMWARE_UPDATED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Firmware updated",
+     "de": "Firmware aktualisiert"
+    }
+   ]
+  },
+  "FIRMWARE_FAILED": {
+   "severity": "error",
+   "variants": [
+    {
+     "en": "Firmware update failed",
+     "de": "Firmware-Update fehlgeschlagen"
+    }
+   ]
+  },
   "SOUND_REFUSED": {
    "severity": "info",
    "variants": [
@@ -2114,6 +2141,38 @@
     }
    ]
   },
+  "CELLULAR_HELD": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Mobile data",
+     "de": "Mobilfunk"
+    }
+   ]
+  },
+  "SMS": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "result": "sent"
+     },
+     "en": "SMS sent",
+     "de": "SMS verschickt"
+    },
+    {
+     "when": {
+      "result": "held"
+     },
+     "en": "SMS held back",
+     "de": "SMS zurückgehalten"
+    },
+    {
+     "en": "SMS not sent",
+     "de": "SMS nicht verschickt"
+    }
+   ]
+  },
   "CELLULAR_LIMIT": {
    "severity": "info",
    "variants": [
@@ -2148,6 +2207,129 @@
     {
      "en": "Alarm",
      "de": "Alarm"
+    }
+   ]
+  },
+  "ALARM_SETTINGS": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "what": "off"
+     },
+     "en": "Alarm turned off",
+     "with_reason": false,
+     "de": "Alarm ausgeschaltet"
+    },
+    {
+     "when": {
+      "what": "on"
+     },
+     "en": "Alarm turned on",
+     "with_reason": false,
+     "de": "Alarm eingeschaltet"
+    },
+    {
+     "when": {
+      "what": "paused"
+     },
+     "en": "Alarm paused",
+     "with_reason": false,
+     "de": "Alarm pausiert"
+    },
+    {
+     "when": {
+      "what": "resumed"
+     },
+     "en": "Alarm turned back on",
+     "with_reason": false,
+     "de": "Alarm wieder eingeschaltet"
+    },
+    {
+     "when": {
+      "what": "code_set"
+     },
+     "en": "Button code set",
+     "with_reason": false,
+     "de": "Tastencode gesetzt"
+    },
+    {
+     "when": {
+      "what": "code_removed"
+     },
+     "en": "Button code removed",
+     "with_reason": false,
+     "de": "Tastencode gelöscht"
+    },
+    {
+     "when": {
+      "what": "code_locked"
+     },
+     "en": "Button code locked: too many wrong entries",
+     "with_reason": false,
+     "de": "Tastencode gesperrt, zu viele falsche Eingaben"
+    },
+    {
+     "en": "Alarm settings changed",
+     "with_reason": false,
+     "de": "Alarm-Einstellungen geändert"
+    }
+   ]
+  },
+  "ALARM_PHOTOS": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "what": "deleted"
+     },
+     "en": "Photos from the alarm deleted",
+     "with_reason": false,
+     "de": "Fotos vom Alarm gelöscht"
+    },
+    {
+     "en": "First photo from the alarm",
+     "with_reason": false,
+     "de": "Erstes Foto vom Alarm"
+    }
+   ]
+  },
+  "ALARM_PHOTO_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "PHOTO_GONE"
+     },
+     "en": "Photo gone",
+     "de": "Foto nicht mehr da"
+    },
+    {
+     "en": "Photo not loaded",
+     "de": "Foto nicht geladen"
+    }
+   ]
+  },
+  "TELEGRAM_REFUSED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "reason": "TELEGRAM_TOKEN"
+     },
+     "en": "Bot not found",
+     "de": "Bot nicht gefunden"
+    },
+    {
+     "when": {
+      "reason": "TELEGRAM_BUSY"
+     },
+     "en": "Bot already in use",
+     "de": "Bot wird schon benutzt"
+    },
+    {
+     "en": "Can't reach Telegram",
+     "de": "Telegram nicht erreichbar"
     }
    ]
   },
@@ -2921,6 +3103,13 @@
     "de": "der Mäher arbeitet gerade"
    },
    {
+    "en": "the modem was busy",
+    "when": {
+     "type": "SMS"
+    },
+    "de": "das Modem war beschäftigt"
+   },
+   {
     "en": "busy: Idle",
     "when": {
      "state": "IDLE"
@@ -3645,13 +3834,51 @@
     "de": "außerhalb des befahrbaren Bereichs, vielleicht weggetragen"
    }
   ],
+  "RAISED": [
+   {
+    "en": "triggered manually",
+    "de": "von Hand ausgelöst"
+   }
+  ],
   "CLEARED": [
    {
     "en": "alarm cleared",
     "de": "Alarm aufgehoben"
    }
   ],
+  "TELEGRAM_TOKEN": [
+   {
+    "en": "Telegram doesn't know this token. Copy the token from BotFather's message again.",
+    "de": "Telegram kennt diesen Schlüssel nicht. Kopiere den Schlüssel noch einmal aus der Nachricht von BotFather."
+   }
+  ],
+  "TELEGRAM_OFFLINE": [
+   {
+    "en": "the mower got no answer from Telegram. Check that the mower is online, then try again.",
+    "de": "der Mäher hat von Telegram keine Antwort bekommen. Prüfe, ob der Mäher ins Internet kommt, und versuche es dann noch einmal."
+   }
+  ],
+  "TELEGRAM_BUSY": [
+   {
+    "en": "another program is already using this bot. Create a separate bot for the mower with BotFather.",
+    "de": "ein anderes Programm benutzt diesen Bot bereits. Lege bei BotFather einen eigenen Bot für den Mäher an."
+   }
+  ],
   "NO_POSITION": [
+   {
+    "en": "the test needs GPS positions, but none are coming in. Carry the mower outdoors. If time has run out, start the test again.",
+    "when": {
+     "type": "FIRMWARE"
+    },
+    "de": "die Prüfung braucht GPS-Positionen, es kommen aber keine an. Trage den Mäher ins Freie. Ist die Zeit abgelaufen, starte die Prüfung noch einmal."
+   },
+   {
+    "en": "the test needs GPS positions, but none are coming in. Carry the mower outdoors. If time has run out, start the test again.",
+    "when": {
+     "type": "FIRMWARE_FAILED"
+    },
+    "de": "die Prüfung braucht GPS-Positionen, es kommen aber keine an. Trage den Mäher ins Freie. Ist die Zeit abgelaufen, starte die Prüfung noch einmal."
+   },
    {
     "en": "no position",
     "de": "keine Position"
@@ -4791,7 +5018,7 @@
   ],
   "OS_TOO_OLD": [
    {
-    "en": "this kernel update needs a newer MowBite OS",
+    "en": "this kernel update needs a newer version of MowBite OS",
     "when": {
      "type": "UPDATE",
      "component": "kernel"
@@ -4799,7 +5026,29 @@
     "de": "dieses Kernel-Update braucht ein neueres MowBite OS"
    },
    {
-    "en": "this version of the app needs a newer MowBite OS",
+    "en": "this base system update needs a newer version of MowBite OS",
+    "when": {
+     "type": "UPDATE",
+     "component": "base"
+    },
+    "de": "dieses Update des Grundsystems braucht ein neueres MowBite OS"
+   },
+   {
+    "en": "this firmware update needs a newer version of MowBite OS",
+    "when": {
+     "type": "FIRMWARE"
+    },
+    "de": "dieses Firmware-Update braucht ein neueres MowBite OS"
+   },
+   {
+    "en": "this firmware update needs a newer version of MowBite OS",
+    "when": {
+     "type": "UPDATE_REFUSED"
+    },
+    "de": "dieses Firmware-Update braucht ein neueres MowBite OS"
+   },
+   {
+    "en": "this version of the app needs a newer version of MowBite OS",
     "de": "diese Version der App braucht ein neueres MowBite OS"
    }
   ],
@@ -5043,6 +5292,12 @@
     "de": "der neue Kernel konnte nicht gespeichert werden. Der Mäher läuft unverändert weiter. Versuche es später noch einmal. Bleibt es dabei, erstelle ein Support-Paket."
    }
   ],
+  "KERNEL_NOT_APPROVED": [
+   {
+    "en": "This kernel hasn't been tested with your mower's hardware yet and won't be installed. The mower will keep running on its current kernel.",
+    "de": "Dieser Kernel wurde mit der Hardware deines Mähers noch nicht getestet und wird nicht installiert. Der Mäher läuft mit seinem jetzigen Kernel weiter."
+   }
+  ],
   "KERNEL_CONFIRM_NEEDED": [
    {
     "en": "a kernel update restarts the mower, so it needs a confirmation in the app. Start the kernel update in the MowBite app.",
@@ -5073,6 +5328,67 @@
     "de": "ein installiertes Update oder der laufende Kernel braucht das neuere Grundsystem. Setze zuerst das zurück, dann das Grundsystem."
    }
   ],
+  "FIRMWARE_LOCKED": [
+   {
+    "en": "the new firmware isn't fully tested yet, so the mower stays stopped. Finish the test under Updates.",
+    "de": "die neue Firmware ist noch nicht fertig geprüft, so lange bleibt der Mäher stehen. Schließe die Prüfung unter „Updates“ ab."
+   }
+  ],
+  "BOARD_SILENT": [
+   {
+    "en": "this board isn't reporting its firmware, so there's no update for it. Restart the mower. If that doesn't help, create a support package.",
+    "when": {
+     "type": "UPDATE_REFUSED"
+    },
+    "de": "diese Platine meldet ihre Firmware nicht, deshalb gibt es für sie kein Update. Starte den Mäher neu. Hilft das nicht, erstelle ein Support-Paket."
+   },
+   {
+    "en": "a board isn't reporting its firmware. Write the firmware again. If that doesn't help, create a support package.",
+    "de": "eine Platine meldet ihre Firmware nicht. Schreibe die Firmware noch einmal. Hilft das nicht, erstelle ein Support-Paket."
+   }
+  ],
+  "NO_FIRMWARE": [
+   {
+    "en": "the new firmware is missing on the mower or doesn't match. Update MowBite OS, then try again.",
+    "de": "die neue Firmware fehlt auf dem Mäher oder passt nicht. Aktualisiere MowBite OS und versuche es noch einmal."
+   }
+  ],
+  "STOP_TEST": [
+   {
+    "en": "STOP on the mower wasn't pressed and released in time. Start the test again, then press STOP and release it.",
+    "de": "STOP am Mäher wurde nicht rechtzeitig gedrückt und wieder losgelassen. Starte die Prüfung noch einmal, drücke dann STOP und lass die Taste wieder los."
+   }
+  ],
+  "WRITE_FAILED": [
+   {
+    "en": "the firmware wasn't written properly, or the board doesn't work right with it. Write it again. If that doesn't help, create a support package.",
+    "de": "die Firmware wurde nicht richtig geschrieben, oder die Platine läuft damit nicht richtig. Schreibe sie noch einmal. Bleibt es dabei, erstelle ein Support-Paket."
+   }
+  ],
+  "ABORTED": [
+   {
+    "en": "aborted before anything was written",
+    "de": "vor dem Schreiben abgebrochen"
+   }
+  ],
+  "FIRMWARE_CONFIRM_NEEDED": [
+   {
+    "en": "the mower stays stopped while the firmware is being written. Confirm the update in the app first.",
+    "de": "der Mäher steht still, während die Firmware geschrieben wird. Bestätige das Update deshalb zuerst in der App."
+   }
+  ],
+  "FIRMWARE_NEWEST": [
+   {
+    "en": "this board already has the latest firmware",
+    "de": "diese Platine hat schon die neueste Firmware"
+   }
+  ],
+  "FIRMWARE_NOT_LOCKED": [
+   {
+    "en": "no firmware is waiting to be tested",
+    "de": "gerade wartet keine Firmware auf ihre Prüfung"
+   }
+  ],
   "HOST_TOO_OLD": [
    {
     "en": "this update needs a newer version of MowBite Host. Update MowBite Host first.",
@@ -5091,6 +5407,30 @@
     "de": "nicht genug Platz auf dem Mäher, um das Update zu entpacken"
    }
   ],
+  "SMS_REJECTED": [
+   {
+    "en": "the mobile provider didn't accept it",
+    "de": "der Mobilfunkanbieter hat sie nicht angenommen"
+   }
+  ],
+  "SMS_NO_NETWORK": [
+   {
+    "en": "the mower couldn't find a mobile network",
+    "de": "der Mäher hat kein Mobilfunknetz gefunden"
+   }
+  ],
+  "SMS_COOLDOWN": [
+   {
+    "en": "an SMS of this kind was sent to this number a short while ago",
+    "de": "vor Kurzem ging schon eine SMS dieser Art an diese Nummer"
+   }
+  ],
+  "SMS_LIMIT": [
+   {
+    "en": "the mower has already sent a lot of SMS messages in the last 24 hours",
+    "de": "der Mäher hat in den letzten 24 Stunden schon sehr viele SMS verschickt"
+   }
+  ],
   "NO_FIREWALL": [
    {
     "en": "the mower couldn't set up protection for it. Restart the mower. If that doesn't help, create a support package.",
@@ -5105,6 +5445,20 @@
      "type": "UPDATE_REFUSED"
     },
     "de": "der Mäher konnte den Schutz dafür nicht einrichten. Starte ihn neu. Hilft das nicht, erstelle ein Support-Paket."
+   },
+   {
+    "en": "This mower's kernel doesn't have the protection needed for mobile data. Install the latest MowBite Kernel.",
+    "when": {
+     "type": "CELLULAR_HELD"
+    },
+    "de": "Dem Kernel dieses Mähers fehlt der Schutz für Mobilfunk. Installiere den aktuellen MowBite Kernel."
+   },
+   {
+    "en": "This mower's kernel doesn't have the protection needed for mobile data. Install the latest MowBite Kernel.",
+    "when": {
+     "type": "SMS"
+    },
+    "de": "Dem Kernel dieses Mähers fehlt der Schutz für Mobilfunk. Installiere den aktuellen MowBite Kernel."
    },
    {
     "en": "the mower couldn't set up the protection for its Wi-Fi, so it stays off. Restart the mower; if that doesn't help, create a support package.",
@@ -5125,7 +5479,7 @@
   ],
   "MOWING": [
    {
-    "en": "off while the mower mows. It comes back on afterwards.",
+    "en": "off while the mower mows. It comes back on afterward.",
     "de": "während des Mähens ist das WLAN aus. Danach schaltet es sich wieder ein."
    }
   ],
@@ -5335,7 +5689,14 @@
   ],
   "PHOTO_GONE": [
    {
-    "en": "the mower no longer has this photo. It keeps only the latest emergency photos for a limited time, and switching emergency photos off deletes them all.",
+    "en": "the mower no longer has this photo. It only keeps photos for a limited time and deletes the oldest ones when their space is full.",
+    "when": {
+     "type": "ALARM_PHOTO_REFUSED"
+    },
+    "de": "der Mäher hat dieses Foto nicht mehr. Er behält Fotos nur für eine begrenzte Zeit und löscht die ältesten, wenn der Platz dafür voll ist."
+   },
+   {
+    "en": "the mower no longer has this photo. It keeps only the latest emergency photos for a limited time, and turning emergency photos off deletes them all.",
     "de": "der Mäher hat dieses Foto nicht mehr. Er behält nur die neuesten Notaus-Fotos für eine begrenzte Zeit, und mit dem Ausschalten der Notaus-Fotos löscht er alle."
    }
   ],

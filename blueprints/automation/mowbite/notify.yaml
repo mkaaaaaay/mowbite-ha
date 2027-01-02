@@ -33,6 +33,7 @@ blueprint:
         - started_without_sight
         - dock_moved
         - dock_contacts_check
+        - firmware_failed
         - job_complete
       selector:
         select:
@@ -80,6 +81,10 @@ blueprint:
               value: charging_slow
             - label: Kernel update went back to the kernel from before (MowBite OS)
               value: kernel_fell_back
+            - label: Board firmware update failed, with the reason (MowBite OS)
+              value: firmware_failed
+            - label: Board firmware updated (MowBite OS)
+              value: firmware_updated
             - label: Piece of a path left out, the position lost there again and again or by you (MowBite OS)
               value: piece_left_out
             - label: Piece left out mowed later (MowBite OS)
@@ -102,6 +107,8 @@ blueprint:
               value: emergency_cleared
             - label: Theft alarm cleared (MowBite OS)
               value: alarm_cleared
+            - label: Theft alarm turned on, off, or paused, or its settings or code changed (MowBite OS)
+              value: alarm_settings
             - label: Mobile connection changed (MowBite OS, mowers with a modem)
               value: cellular
             - label: Mobile data at 80 % of the limit or used up (MowBite OS, mowers with a modem)
