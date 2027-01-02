@@ -5,10 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import socket
+import struct
+import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import nullcontext, suppress
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Self
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiomqtt
@@ -523,7 +526,8 @@ async def test_emergency_stop(quick_stop: None, answer: dict) -> None:
     mower._client = SimpleNamespace(publish=AsyncMock())
     broker = StopBroker(answer)
     with patch.object(mower_module, "_client", broker):
-        await mower.async_emergency_stop()
+        # at rest it isn't locked, whoever asked has to know
+        assert await mower.async_emergency_stop() is answer["stopped"]
     assert broker.logins == [(None, None)] and len(broker.sent) == 1
     # the connection that's there sends one too
     assert mower._client.publish.await_args.args[0] == "lab/mowbite/stop"
@@ -923,9 +927,147 @@ async def test_a_pause_lets_a_later_way_home_be() -> None:
     stopped = Stopped(_in("MOWING"))
     task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
     await asyncio.sleep(0.01)
+    stopped.show(_in("PAUSED"))
+    await asyncio.sleep(0.01)
     stopped.show(_in("DOCKING"))
     await task
     assert stopped.sent == [PAUSE]
+
+
+async def test_a_pause_as_it_heads_home_stops_that_too() -> None:
+    """It headed home just before the pause got there, where it drops one: never paused, so it's no later way home."""
+    stopped = Stopped(_in("MOWING"))
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("DOCKING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent == [PAUSE, mower_module.ACTION_ABORT_DOCKING]
+    stopped.show(_in("IDLE"))
+    await task
+
+
+async def test_idle_right_after_a_start_isnt_stopped() -> None:
+    """The mower takes a moment to set off: a pause then goes on until it's seen leaving, and ends that."""
+    stopped = Stopped(_in("IDLE"))
+    stopped.mower._started_at = time.monotonic()
+    task = asyncio.create_task(stopped.mower.async_stop(PAUSE))
+    await asyncio.sleep(0.01)
+    stopped.show(_in("IDLE"))
+    await asyncio.sleep(0.05)
+    assert not task.done()
+    stopped.show(_in("UNDOCKING"))
+    await asyncio.sleep(0.01)
+    assert stopped.sent[-1] == ABORT_UNDOCKING
+    stopped.mower._started_at -= mower_module.START_TAKES
+    stopped.show(_in("IDLE"))
+    await task
+
+
+async def test_a_start_nobody_confirms_goes_with_its_connection() -> None:
+    mower = Mower("host", 1883, None, None, "")
+    mower._connected, mower._client = True, AsyncMock()
+    here, there = socket.socketpair()
+    mower._client._client = MagicMock()
+    mower._client._client.socket.return_value = here
+    mower._client.publish.side_effect = aiomqtt.MqttError("Operation timed out")
+    with here, there:
+        with pytest.raises(mower_module.NotStarted):
+            await mower.async_action(mower_module.ACTION_START)
+        assert mower._client.publish.await_args.kwargs == {"qos": 1, "timeout": mower_module.START_CONFIRM}
+        # its end is there to be read, and closing it drops what's unsent
+        assert here.recv(1) == b""
+        linger = here.getsockopt(socket.SOL_SOCKET, socket.SO_LINGER, 8)
+        assert struct.unpack("ii", linger) == (1, 0)
+
+
+async def test_a_start_nobody_waits_for_goes_too() -> None:
+    """An automation that starts over cancels it: it doesn't get there later."""
+    mower = Mower("host", 1883, None, None, "")
+    mower._connected, mower._client = True, AsyncMock()
+
+    async def publish(*_args: Any, **_how: Any) -> None:
+        await asyncio.Event().wait()
+
+    mower._client.publish = publish
+    with patch.object(mower_module, "_drop_unsent") as drop:
+        task = asyncio.create_task(mower.async_action(mower_module.ACTION_START))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        drop.assert_called_once_with(mower._client)
+
+
+async def test_a_second_stop_as_the_first_gave_up() -> None:
+    """Nothing went out of either: both hear that there's no connection, and nothing is sent later."""
+    mower = Mower("host", 1883, None, None, "")
+    with patch.multiple(mower_module, STOP_REACH=0.1, STOP_REPEAT=0.05):
+        first = asyncio.create_task(mower.async_stop(PAUSE))
+        await asyncio.sleep(0.01)
+        # the login was turned down
+        mower._reach_until = 0.0
+        second = asyncio.create_task(mower.async_stop(PAUSE))
+        for stop in (first, second):
+            with pytest.raises(CannotConnect):
+                await stop
+    assert mower._stopping is None and not mower._stop_went
+
+
+async def test_a_stop_doesnt_wait_for_the_next_attempt() -> None:
+    """Off for a while the mower is tried once a minute: whoever stops it has it tried right away."""
+    sent: list[str] = []
+    tries: list[float] = []
+
+    class Back:
+        def __init__(self, *_args: Any, **_more: Any) -> None:
+            self._client = MagicMock()
+
+        async def __aenter__(self) -> Self:
+            tries.append(time.monotonic())
+            if len(tries) < 3:
+                raise aiomqtt.MqttError("off")
+            return self
+
+        async def __aexit__(self, *_why: object) -> None:
+            return None
+
+        async def subscribe(self, _topic: str) -> None:
+            return None
+
+        async def publish(self, _topic: str, payload: str) -> None:
+            sent.append(payload)
+
+        @property
+        def messages(self) -> Any:
+            async def none() -> Any:
+                await asyncio.Event().wait()
+                yield
+
+            return none()
+
+    mower = Mower("host", 1883, None, None, "")
+    with (
+        patch.object(mower_module, "_client", Back),
+        patch.object(mower_module, "RECONNECT_MIN", 60),
+        patch.object(mower_module, "RECONNECT_SOON", 0.01),
+        patch.object(mower_module, "STOP_REPEAT", 0.01),
+        patch.object(mower_module, "STOP_ANSWER", 0.3),
+    ):
+        task = asyncio.create_task(mower.run())
+        await asyncio.sleep(0.05)
+        assert len(tries) == 1 and mower.refusal(PAUSE) is None
+        with pytest.raises(mower_module.NotStopped):
+            await mower.async_stop(PAUSE)
+        assert len(tries) == 3 and PAUSE in sent
+        mower.close()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_stop_gives_up_reaching_a_mower_that_is_off() -> None:
+    mower = Mower("host", 1883, None, None, "")
+    with patch.multiple(mower_module, STOP_REACH=0.05, STOP_REPEAT=0.01), pytest.raises(CannotConnect):
+        await mower.async_stop(PAUSE)
+    assert mower._stopping is None
 
 
 async def test_a_short_idle_after_docking_is_no_retry() -> None:
@@ -1463,7 +1605,7 @@ async def test_a_start_on_its_way_lets_a_later_stop_be() -> None:
     gate = asyncio.Event()
     sent: list[str] = []
 
-    async def publish(_topic: str, payload: str) -> None:
+    async def publish(_topic: str, payload: str, **_how: Any) -> None:
         sent.append(payload)
         if payload == mower_module.ACTION_START:
             await gate.wait()
@@ -1479,6 +1621,8 @@ async def test_a_start_on_its_way_lets_a_later_stop_be() -> None:
     send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "UNDOCKING"})
     await asyncio.sleep(0.01)
     assert sent == [mower_module.ACTION_START, HOME, ABORT_UNDOCKING]
+    send(mower, "robot_state/json", ROBOT_STATE)
+    mower._started_at -= mower_module.START_TAKES
     send(mower, "robot_state/json", ROBOT_STATE)
     await stop
 

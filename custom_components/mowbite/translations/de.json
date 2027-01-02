@@ -531,6 +531,9 @@
     "not_held": {
       "message": "Der Mäher hat angehalten, aber die Pause von OpenMower ließ sich nicht setzen. Er kann von selbst wieder losfahren. Sieh nach ihm."
     },
+    "not_started": {
+      "message": "Der Mäher hat den Befehl nicht bestätigt, die Verbindung wurde getrennt. Sieh nach, ob er losgefahren ist."
+    },
     "not_connected": {
       "message": "Keine Verbindung zum Mäher."
     },

@@ -531,6 +531,9 @@
     "not_held": {
       "message": "The mower stopped, but OpenMower's own pause couldn't be set. It may set off again by itself. Look after it."
     },
+    "not_started": {
+      "message": "The mower didn't confirm the command, and the connection was dropped. Check whether it has set off."
+    },
     "not_connected": {
       "message": "Not connected to the mower."
     },

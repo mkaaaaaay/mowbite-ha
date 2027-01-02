@@ -251,13 +251,17 @@ localStorage.removeItem(PICKED_KEY + 'lawn_mower.a');
 const link = {
   subs: [],
   listeners: {},
-  subscribeMessage(callback, msg) {
-    const sub = {callback, msg, open: true};
+  // held back: the answer comes only with the sub's own answer()
+  hold: false,
+  subscribeMessage(callback, msg, options) {
+    const sub = {callback, msg, options, open: true, left: 0};
     this.subs.push(sub);
-    return Promise.resolve(() => {
+    const unsub = () => {
       sub.open = false;
+      sub.left++;
       return Promise.resolve();
-    });
+    };
+    return this.hold ? new Promise((resolve) => (sub.answer = () => resolve(unsub))) : Promise.resolve(unsub);
   },
   addEventListener(type, fn) {
     (this.listeners[type] ??= new Set()).add(fn);
@@ -287,7 +291,8 @@ check('connection gone: what it shows is old', pauseOff(), live.shadowRoot.query
 link.fire('ready');
 await tick();
 const second = link.subs[1];
-check('connection back: subscribed anew', !first.open && second?.open && second.msg.entity_id === 'lawn_mower.a', link.subs.length);
+check('connection back: subscribed anew, once', link.subs.length === 2 && second?.msg.entity_id === 'lawn_mower.a' && second.options?.resubscribe === false, link.subs.length);
+check('connection back: nothing is let go by its old number', first.left === 0, first.left);
 first.callback(told('IDLE'));
 check('connection back: the old subscription isn\\'t shown', live._data.state.current_state === 'MOWING', live._data.state.current_state);
 second.callback(told('MOWING'));
@@ -325,14 +330,11 @@ live._press('pause');
 check('obstacle: held by hand it\\'s continue, not for the same tap', actions() === 'pause' && pauseLabel() === 'Continue' && /Paused/.test(says()), [pauseLabel(), actions(), says()].join(' | '));
 second.callback(told('MOWING'));
 
-// sent home meanwhile, a tap still meant for the pause doesn't leave it on the lawn. one on a stop that was there goes out
+// sent home meanwhile, a tap stops it all the same
 sent.length = 0;
 second.callback(told('DOCKING'));
 live._press('pause');
-const early = actions();
-live._pauseChangedAt -= BUTTON_SETTLE;
-live._press('pause');
-check('stop: a tap right after it heads home is dropped', early === '' && actions() === 'pause', [early, actions()].join(' | '));
+check('stop: goes out right after it heads home', actions() === 'pause', actions());
 second.callback(told('MOWING'));
 second.callback(told('UNDOCKING'));
 live._pauseChangedAt -= BUTTON_SETTLE;
@@ -383,6 +385,7 @@ const mowingHead = headline();
 second.callback(told('MOWING', {emergency: 1}));
 check('map that fails: the headline still follows', !threw && mowingHead !== stopped && headline() !== mowingHead, [threw, stopped, mowingHead, headline()].join(' | '));
 live._map = null;
+live._mapData = null;
 
 // leftovers mowed: once the mower drives the result is gone, back in the dock it can look again
 live._leftovers = {found: {areas: []}, started: true};
@@ -404,6 +407,96 @@ void appTransport.rpc('planner.leftovers', {});
 void appTransport.get('/cgi-bin/schedule');
 live._config = {...live._config, entity: 'lawn_mower.a'};
 check('dashboard: asks its own mower', sent.length === 2 && sent.every((m) => m.entity_id === 'lawn_mower.a'), JSON.stringify(sent));
+
+// nothing heard from the mower: pause and home go out all the same, start doesn't. without Home Assistant none of them
+const disabled = (name) => live.shadowRoot.querySelector(\`[data-button="\${name}"]\`).disabled;
+second.callback({...told('PAUSED'), available: false});
+check('quiet mower: pause and home work', !disabled('pause') && !disabled('home') && disabled('start') && pauseSays() === 'Pause', pauseSays());
+sent.length = 0;
+live._press('pause');
+check('quiet mower: the pause goes out', actions() === 'pause', actions());
+live._linkLost = true;
+live._update();
+check('without Home Assistant nothing does', disabled('pause') && disabled('home'));
+second.callback(told('IDLE'));
+
+// a start on its way can be stopped before the mower is seen leaving
+live._startedAt = -Infinity;
+second.callback({...told('IDLE'), actions: {[ACTION_IDS.start]: true}});
+const pauseBefore = disabled('pause');
+live._press('start');
+live._update();
+check('start: pause works right after it', pauseBefore && !disabled('pause') && disabled('home'));
+live._startedAt = -Infinity;
+live._update();
+check('start: not for long', disabled('pause'));
+
+// leftovers just found: the second tap on the button before doesn't mow them
+second.callback(told('IDLE'));
+sent.length = 0;
+live._leftovers = {found: {areas: [], passes: 1}, at: performance.now()};
+live._press('mow_leftovers');
+const tooSoon = sent.length;
+live._leftovers.at -= BUTTON_SETTLE;
+live._press('mow_leftovers');
+check('leftovers: no second tap mows them', tooSoon === 0 && actions() === 'mow_leftovers', actions());
+live._startPending = false;
+live._leftovers = {};
+// nor does one drop the job
+sent.length = 0;
+live._press('ask_reset_job');
+live._press('reset_job');
+const droppedSoon = actions();
+live._confirmResetAt -= BUTTON_SETTLE;
+live._press('reset_job');
+check('reset job: asked and answered by one double tap', droppedSoon === '' && actions() === 'reset_job', actions());
+
+// a stop that failed stays on the card until the mower is seen to have stopped
+const reasonShown = () => (live.shadowRoot.querySelector('.reason').hidden ? '' : live.shadowRoot.querySelector('.reason').textContent);
+const quietHass = live._hass;
+live._hass = {...quietHass, callWS: () => Promise.reject({code: 'not_stopped'})};
+second.callback(told('MOWING'));
+await live._action('pause');
+second.callback(told('MOWING'));
+const failedShown = reasonShown();
+second.callback(told('PAUSED'));
+check('stop failed: shown until it stopped', /doesn't show that it stopped/.test(failedShown) && reasonShown() === '', failedShown);
+check('stop failed: a connection that broke off has words', /broke off/.test(live._actionError(3)) && /broke off/.test(live._actionError({error: {code: 3}})) && live._actionError({message: 'x'}) === 'x');
+live._hass = quietHass;
+
+// taken out and put back while its subscription is still unanswered: the new one is shown, the other let go
+live.remove();
+link.hold = true;
+document.body.appendChild(live);
+const pending = link.subs.at(-1);
+live.remove();
+document.body.appendChild(live);
+const renewed = link.subs.at(-1);
+pending.answer();
+renewed.answer();
+await tick();
+renewed.callback(told('DOCKING'));
+check('subscription: given up unanswered, asked anew', pending !== renewed && !pending.open && renewed.open && live._data.state.current_state === 'DOCKING', live._data.state.current_state);
+link.hold = false;
+// back in the page without Home Assistant: what was shown is old
+live.remove();
+link.connected = false;
+document.body.appendChild(live);
+check('back without a connection: old', live._linkLost && disabled('pause') && disabled('start'));
+link.connected = true;
+link.fire('ready');
+await tick();
+link.subs.at(-1).callback(told('MOWING'));
+check('back with it: live', !live._linkLost && !disabled('pause'));
+
+// another mower picked while the one before still looks for its leftovers: its answer isn't the new one's
+let foundFor = null;
+const asker = {_app: {leftovers: {askLeftovers: () => new Promise((resolve) => (foundFor = resolve))}}, _leftovers: {}, _leftoverJob() {}, _update() {}};
+const looking = Object.getPrototypeOf(live)._checkLeftovers.call(asker);
+asker._leftovers = {};
+foundFor({areas: [], passes: 1});
+await looking;
+check('leftovers: an answer for the mower before is dropped', !asker._leftovers.found);
 
 // another mower picked: the one before isn't shown anymore, also not what it still sends
 const before = link.subs.at(-1);

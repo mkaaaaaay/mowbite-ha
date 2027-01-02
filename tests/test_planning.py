@@ -1140,3 +1140,33 @@ async def test_asked_again_until_the_mower_tells_what_it_offers(
     send(mower, "robot_state/json", ROBOT_STATE)
     await hass.async_block_till_done()
     assert hellos() == 4
+
+
+async def test_a_planner_that_comes_up_later(hass: HomeAssistant, entry: MockConfigEntry, no_connection: None) -> None:
+    """OpenMower doesn't say when its planner comes: known from before it's asked for again, and never mowing.plan
+    meanwhile. After a few times it counts as gone."""
+    rpc = FakeRpc(dict(PLANNER_ANSWERS))
+    mower = await setup_mower(hass, entry, rpc)
+    planning = entry.runtime_data.planning
+    assert planning.plan_method == "planner.plan"
+    whole = rpc.answers["rpc.methods"]
+    rpc.answers["rpc.methods"] = ["events.history", "mowing.plan", "rpc.methods"]
+    rpc.calls.clear()
+    send(mower, "events/json", {"id": "b1", "type": "BOOTED"})
+    await hass.async_block_till_done()
+    assert planning.plan_method is None and await planning.async_plan_method() is None
+    rpc.answers["rpc.methods"] = whole
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=planning_module.HELLO_RETRY + 1))
+    await hass.async_block_till_done()
+    assert planning.plan_method == "planner.plan"
+    assert not any(method == "mowing.plan" for method, _ in rpc.calls)
+
+    rpc.answers["rpc.methods"] = ["events.history", "mowing.plan", "rpc.methods"]
+    send(mower, "events/json", {"id": "b2", "type": "BOOTED"})
+    await hass.async_block_till_done()
+    for _ in range(planning_module.PLANNER_WAITS):
+        assert planning.plan_method is None
+        planning._cancel_hello_retry()
+        planning._hello()
+        await hass.async_block_till_done()
+    assert planning.plan_method == "mowing.plan"

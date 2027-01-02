@@ -7,9 +7,9 @@ from collections.abc import Callable
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
-import aiomqtt
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components import persistent_notification
 from homeassistant.components.lawn_mower import LawnMowerActivity
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -26,6 +26,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.mowbite import mower as mower_module
 from custom_components.mowbite.event import SAME_TIME
+from custom_components.mowbite.events import Texts
 from custom_components.mowbite.mower import STALE_AFTER, Mower, NotConfirmed
 
 from .conftest import ACTIONS, ROBOT_STATE, send
@@ -642,7 +643,7 @@ async def test_without_a_connection_nothing_fails_silently(hass: HomeAssistant, 
     mower._connected = False
     mower.check()
     await hass.async_block_till_done()
-    with pytest.raises(HomeAssistantError) as err:
+    with patch.multiple(mower_module, STOP_REACH=0.02, STOP_REPEAT=0.01), pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call("lawn_mower", service, {ATTR_ENTITY_ID: MOWER}, blocking=True)
     assert err.value.translation_key == "not_connected"
 
@@ -660,11 +661,11 @@ async def test_a_quiet_mower_isnt_started(hass: HomeAssistant, mower: Mower) -> 
 async def test_a_start_the_connection_drops_is_told(hass: HomeAssistant, mower: Mower) -> None:
     with (
         patch.object(mower, "refusal", return_value=None),
-        patch.object(mower, "async_action", AsyncMock(side_effect=aiomqtt.MqttError("gone"))),
+        patch.object(mower, "async_action", AsyncMock(side_effect=mower_module.NotStarted)),
         pytest.raises(HomeAssistantError) as err,
     ):
         await hass.services.async_call("lawn_mower", "start_mowing", {ATTR_ENTITY_ID: MOWER}, blocking=True)
-    assert err.value.translation_key == "not_connected"
+    assert err.value.translation_key == "not_started"
 
 
 async def test_a_quiet_mower_shows_no_old_drive(hass: HomeAssistant, mower: Mower) -> None:
@@ -675,3 +676,19 @@ async def test_a_quiet_mower_shows_no_old_drive(hass: HomeAssistant, mower: Mowe
     mower.check()
     await hass.async_block_till_done()
     assert "driving_for" not in hass.states.get(MOWER).attributes
+
+
+async def test_an_emergency_stop_at_rest_says_it_isnt_locked(hass: HomeAssistant, mower: Mower) -> None:
+    stop = "button.openmower_stop_emergency_stop"
+    send(mower, "mowbite/auth/status", {"schema": 1, "state": "unset", "stop": True})
+    await hass.async_block_till_done()
+    notes = persistent_notification._async_get_or_create_notifications(hass)
+    with patch.object(mower, "async_emergency_stop", AsyncMock(return_value=False)) as sent:
+        await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: stop}, blocking=True)
+        assert [note["message"] for note in notes.values() if "stop_at_rest" in note["notification_id"]] == [
+            Texts("en")("stop_at_rest")
+        ]
+        # held it's locked, the note is gone
+        sent.return_value = True
+        await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: stop}, blocking=True)
+        assert not any("stop_at_rest" in key for key in notes)

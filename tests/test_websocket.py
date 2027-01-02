@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser, async_fire_time_changed
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator, WebSocketGenerator
 
 from custom_components.mowbite import mower as mower_module
@@ -380,3 +381,49 @@ async def test_params_only_what_the_card_needs(
     assert data["datum"] == {"lat": 52.25, "lon": 10.56}
     assert data["max_position_accuracy"] == 0.15
     assert "secret" not in str(data)
+
+
+async def test_only_who_may_use_the_mower(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+    hass_read_only_user: MockUser,
+    mower: Mower,
+) -> None:
+    """Who may only look gets the state but moves nothing, who may not see the mower gets nothing at all."""
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    with patch.object(mower, "async_action", AsyncMock()) as action, patch.object(mower, "async_stop", AsyncMock()) as stop:
+        for name in ("start", "pause", "mow_leftovers"):
+            await client.send_json_auto_id({"type": "mowbite/action", "entity_id": MOWER, "action": name})
+            assert (await client.receive_json())["error"]["code"] == "unauthorized"
+        action.assert_not_awaited()
+        stop.assert_not_awaited()
+    await client.send_json_auto_id({"type": "mowbite/subscribe", "entity_id": MOWER})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"]["available"] is True
+    await client.close()
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {"sensor.openmower_battery": True}}})
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    for asked in (
+        {"type": "mowbite/subscribe"},
+        {"type": "mowbite/rpc", "method": "rpc.methods"},
+        {"type": "mowbite/app", "path": "/cgi-bin/schedule"},
+        {"type": "mowbite/art"},
+        {"type": "mowbite/action", "action": "start"},
+    ):
+        # also through another entity of the mower that's allowed
+        for entity_id in (MOWER, "sensor.openmower_battery"):
+            await client.send_json_auto_id({**asked, "entity_id": entity_id})
+            assert (await client.receive_json())["error"]["code"] == "unauthorized", asked
+
+
+async def test_a_usual_user_may_use_the_mower(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser, mower: Mower
+) -> None:
+    """A wall tablet's user isn't an administrator."""
+    hass_admin_user.groups = [await hass.auth.async_get_group(GROUP_ID_USER)]
+    client = await hass_ws_client(hass)
+    with patch.object(mower, "async_stop", AsyncMock()) as stop:
+        await client.send_json_auto_id({"type": "mowbite/action", "entity_id": MOWER, "action": "pause"})
+        assert (await client.receive_json())["success"]
+        stop.assert_awaited_once()

@@ -73,6 +73,8 @@ FINAL_REFUSALS = ("BODY_OUT", "NO_PLAN", "START_UNREACHABLE")
 # the longest: ROS may come up after the broker, a mower without rpc never answers
 HELLO_RETRY = 30
 HELLO_RETRY_MAX = 600
+# a planner known from before that isn't listed is waited for this many times, then it counts as gone
+PLANNER_WAITS = 4
 
 
 def mow_areas(map_data: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -248,6 +250,9 @@ class Planning:
         self._hello_running = False
         self._hello_again = False
         self._hello_retry: Callable[[], None] | None = None
+        # how often a planner known from before was waited for, and whether it still is
+        self._planner_waits = 0
+        self._planner_late = False
         self._hello_wait = HELLO_RETRY
         self._stopped = False
         self._texts = Texts(hass.config.language)
@@ -297,7 +302,9 @@ class Planning:
         """planner.plan while the MowBite Planner plans itself. Never mowing.plan then: the planner takes that for
         mower_logic fetching its plan, the job isn't timed and prepared leftovers are gone. Planning with slic3r it
         hands mowing.plan on to slic3r untouched, and only that is exactly mower_logic's plan. None while a planner
-        with settings hasn't told them: which of the two it is isn't known then"""
+        with settings hasn't told them, or one known from before isn't up yet: which of the two it is isn't known then"""
+        if self._planner_late:
+            return None
         if self.has(SETTINGS) and self.settings is None:
             return None
         if self.has(PLANNER_PLAN) and self.planner_mode != "slic3r":
@@ -433,6 +440,7 @@ class Planning:
                 self._hello()
             else:
                 self.methods = None
+                self._planner_waits = 0
                 self._ready = False
                 self._cancel_hello_retry()
                 self._hello_wait = HELLO_RETRY
@@ -479,6 +487,12 @@ class Planning:
         elif kind in ("BOOTED", "METHODS_CHANGED"):
             # ROS started anew while the broker stayed, or MowBite OS says its methods changed (the planner came
             # after the rest): what it offers and its planner's settings are asked again
+            if kind == "BOOTED":
+                self._planner_waits = 0
+                self._hello_wait = HELLO_RETRY
+            if kind == "BOOTED" and self._features.has(RPC + SYSTEM_INFO):
+                # it may have come up with another interface
+                self._mower.misfit = None
             self._hello()
         if kind == "AREA" and event.get("area_id") and self._ready and self.plan_method:
             self._ask(self._async_plan(event["area_id"]))
@@ -546,10 +560,21 @@ class Planning:
             methods = await self._rpc(METHODS)
             if not isinstance(methods, list):
                 return
-            self.methods = {m for m in methods if isinstance(m, str)}
+            names = {m for m in methods if isinstance(m, str)}
+            if self._features.has(RPC + SYSTEM_INFO) and METHODS not in names:
+                # MowBite OS always lists both of them, this one isn't complete yet
+                return
+            self.methods = names
+            known = {name for name in (SETTINGS, PLANNER_PLAN) if self._features.has(RPC + name)}
+            if known <= names:
+                self._planner_waits = 0
+                self._planner_late = False
+            else:
+                self._planner_late = self._planner_waits < PLANNER_WAITS
+                self._planner_waits += 1
             self._features.add(RPC + method for method in self.methods)
             self._mower.takes_pause = self.has(RPC_SET_PARAMS) and not self.has(SYSTEM_INFO)
-            # MowBite OS always lists both of them, a list without the first one isn't complete yet
+            # MowBite OS doesn't come without it
             if self.has(METHODS) and not self.has(SYSTEM_INFO) and self._features.has(RPC + SYSTEM_INFO):
                 self._features.keep_rpcs(self.methods)
                 # its planner went with it, one of OpenMower is asked anew
@@ -563,15 +588,17 @@ class Planning:
             # which way plans are asked depends on the planner's settings, nothing is planned before they came
             if not await self._async_settings():
                 return
-            told = True
+            # OpenMower doesn't say when its planner comes up later
+            told = not self._planner_late
             self._ready = True
-            self._hello_wait = HELLO_RETRY
+            if told:
+                self._hello_wait = HELLO_RETRY
             # a plan that didn't come before was asked of what the mower offered then
             self._failed.clear()
             for listener in list(self._hello_listeners):
                 listener()
-            await self._async_history()
-            await self._async_after_job()
+            # on its own: plans take their time, and a mower that starts anew is asked right away
+            self._ask(self._async_after_hello())
         finally:
             self._hello_running = False
             if self._hello_again:
@@ -579,6 +606,10 @@ class Planning:
                 self._hello()
             elif not told:
                 self._retry_hello()
+
+    async def _async_after_hello(self) -> None:
+        await self._async_history()
+        await self._async_after_job()
 
     async def _async_system(self) -> bool:
         """What MowBite OS says it is, False when the mower has system.info and didn't answer it. With another break
@@ -588,7 +619,10 @@ class Planning:
             # offered but not told yet: nothing sets it moving before it is
             self._mower.misfit = None
         info = await self._rpc(SYSTEM_INFO, {}) if self.has(SYSTEM_INFO) else None
-        if self.has(SYSTEM_INFO) and not isinstance(info, dict):
+        if self.has(SYSTEM_INFO) and not (isinstance(info, dict) and info.get("name")):
+            return False
+        if self._hello_again and self.has(SYSTEM_INFO):
+            # it started anew or offers something else by now, this answer may be from before
             return False
         self.system = {key: info.get(key) for key in ("name", "version", "platform", "api", "api_break")} if info else None
         level = (self.system or {}).get("api_break")

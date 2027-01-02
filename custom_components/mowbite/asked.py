@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -27,6 +28,7 @@ class Asked:
         key: str,
         events: tuple[str, ...],
         params: dict[str, Any] | None = None,
+        told: Callable[[dict[str, Any]], Any] | None = None,
     ) -> None:
         self._hass = hass
         self._entry = entry
@@ -37,8 +39,12 @@ class Asked:
         self._key = key
         self._events = events
         self._params = params
+        # the answer one of its events gives by itself, None when it has to be asked
+        self._told = told
         # the last answer, None before one came
         self.answer: Any = None
+        # whether the last one asked for didn't come, what's there is from before then
+        self._missed = False
         self._asking = False
         self._again = False
         self._asked_at = -RETRY
@@ -76,6 +82,7 @@ class Asked:
             answer = await self._mower.async_ask(self._method, self._params)
         finally:
             self._asking = False
+        self._missed = answer is None
         if answer is not None:
             self.answer = answer
             self._mower.notify(self._key)
@@ -88,10 +95,14 @@ class Asked:
         available = self._mower.available
         came = available and not self._was_available
         self._was_available = available
-        if came or (self.answer is None and time.monotonic() - self._asked_at >= RETRY):
+        if came or ((self.answer is None or self._missed) and time.monotonic() - self._asked_at >= RETRY):
             self.ask()
 
     @callback
     def _event(self, event: dict[str, Any]) -> None:
         if event.get("type") in self._events:
+            # the mower may be out of reach before it's asked
+            if self._told is not None and (told := self._told(event)) is not None:
+                self.answer = told
+                self._mower.notify(self._key)
             self.ask()

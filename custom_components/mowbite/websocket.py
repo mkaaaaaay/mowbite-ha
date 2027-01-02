@@ -6,9 +6,11 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 
@@ -67,6 +69,7 @@ READ_RPC: dict[str, tuple[str, ...]] = {
 # why an action isn't sent (Mower.refusal), for the card
 REFUSED = {
     "not_connected": "Not connected to the mower",
+    "not_started": "The mower didn't confirm the command",
     "action_unavailable": "The mower doesn't take that right now",
     "emergency_active": "The emergency stop is on, reset it first",
     "stopped_meanwhile": "Not started, the mower was stopped meanwhile",
@@ -108,9 +111,17 @@ def _entry(hass: HomeAssistant, entity_id: str) -> MowbiteConfigEntry | None:
     return entry
 
 
-def _data(hass: HomeAssistant, entity_id: str) -> MowbiteData | None:
-    entry = _entry(hass, entity_id)
-    return entry.runtime_data if entry is not None else None
+def _check(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    entry: MowbiteConfigEntry,
+    policy: str = POLICY_READ,
+) -> None:
+    """Raises Unauthorized for a user who may not see the mower, or not control it, as Home Assistant's own services
+    do. It goes by the mower itself, whichever of its entities was named."""
+    entity_id = er.async_get(hass).async_get_entity_id("lawn_mower", DOMAIN, f"{entry.entry_id}_mower")
+    if not (connection.user.is_admin if entity_id is None else connection.user.permissions.check_entity(entity_id, policy)):
+        raise Unauthorized(entity_id=entity_id, permission=policy)
 
 
 def reset_allowed(hass: HomeAssistant, entry: MowbiteConfigEntry) -> bool:
@@ -226,6 +237,7 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     if entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Not a MowBite entity")
         return
+    _check(hass, connection, entry)
     data: MowbiteData = entry.runtime_data
     pending: CALLBACK_TYPE | None = None
     sent_at = 0.0
@@ -277,6 +289,7 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     if entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Not a MowBite entity")
         return
+    _check(hass, connection, entry, POLICY_CONTROL)
     data: MowbiteData = entry.runtime_data
     leftovers = msg["action"] == "mow_leftovers"
     action_id = ACTION_START if leftovers else ACTIONS[msg["action"]]
@@ -303,8 +316,8 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
             await data.mower.async_stop(action_id)
         else:
             await data.mower.async_action(action_id)
-    except CannotConnect:
-        connection.send_error(msg["id"], "not_connected", "Not connected to the mower")
+    except CannotConnect as err:
+        connection.send_error(msg["id"], err.key, REFUSED[err.key])
         return
     except NotStopped as err:
         connection.send_error(msg["id"], err.key, NOT_STOPPED[err.key])
@@ -323,10 +336,12 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 @websocket_api.async_response
 async def ws_rpc(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Asks the mower one of READ_RPC for the card's dashboard."""
-    data = _data(hass, msg["entity_id"])
-    if data is None:
+    entry = _entry(hass, msg["entity_id"])
+    if entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Not a MowBite entity")
         return
+    _check(hass, connection, entry)
+    data: MowbiteData = entry.runtime_data
     method = msg["method"]
     # an empty list is how the app's pages ask without parameters
     params = msg.get("params") or {}
@@ -363,10 +378,12 @@ async def ws_rpc(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 @websocket_api.async_response
 async def ws_app(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Reads one of the app's endpoints for the card's dashboard (APP_READ), with the MowBite address set."""
-    data = _data(hass, msg["entity_id"])
-    if data is None:
+    entry = _entry(hass, msg["entity_id"])
+    if entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Not a MowBite entity")
         return
+    _check(hass, connection, entry)
+    data: MowbiteData = entry.runtime_data
     if not APP_READ.match(msg["path"]):
         connection.send_error(msg["id"], "not_allowed", "Not one the card reads")
         return
@@ -381,9 +398,11 @@ async def ws_app(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 @websocket_api.async_response
 async def ws_art(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The map's pictures the mower's MowBite serves, for the card to draw with in a sandbox. None without them."""
-    data = _data(hass, msg["entity_id"])
-    if data is None:
+    entry = _entry(hass, msg["entity_id"])
+    if entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Not a MowBite entity")
         return
+    _check(hass, connection, entry)
+    data: MowbiteData = entry.runtime_data
     art = await data.status.async_art()
     connection.send_result(msg["id"], {"api": art[0], "code": art[1]} if art else {"api": None, "code": None})

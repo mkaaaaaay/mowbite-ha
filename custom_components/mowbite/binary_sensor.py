@@ -208,11 +208,18 @@ class MowbiteAlarmSensor(MowbiteEntity, BinarySensorEntity):
 
     def __init__(self, hass: HomeAssistant, entry: MowbiteConfigEntry) -> None:
         super().__init__(entry, KEY_ALARM)
-        self._alarm = Asked(hass, entry, ALARM_GET, KEY_ALARM, ("ALARM",), {})
+        self._alarm = Asked(hass, entry, ALARM_GET, KEY_ALARM, ("ALARM",), {}, self._told)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self._alarm.start()
+
+    @staticmethod
+    def _told(event: dict[str, Any]) -> dict[str, Any] | None:
+        """An alarm as its event tells it, like alarm.get would. One cleared is asked for."""
+        if event.get("state") not in ALARMS:
+            return None
+        return {**{key: event.get(key) for key in ("state", "reason", "distance", "limit")}, "since": event.get("since")}
 
     @property
     def _answer(self) -> dict[str, Any] | None:

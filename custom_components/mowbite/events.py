@@ -144,6 +144,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "reason_approach_failed": "approach failed",
         "reason_dock_failed": "no contact with the charger",
         "reason_no_gps": "no GPS fix",
+        "stop_at_rest": "The mower is idle, so the emergency stop didn't lock it. It can still start on its schedule. "
+        "Press STOP at the mower before you work on it.",
         "snooze_hour": "Snooze 1 h",
         "snooze_morning": "Until tomorrow morning",
     },
@@ -209,6 +211,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "reason_approach_failed": "Anfahrt fehlgeschlagen",
         "reason_dock_failed": "kein Kontakt zur Ladestation",
         "reason_no_gps": "kein GPS-Fix",
+        "stop_at_rest": "Der Mäher ruht, deshalb hat ihn der Notaus nicht gesperrt. Er kann nach Zeitplan trotzdem "
+        "losfahren. Drücke STOP am Mäher, bevor du an ihm arbeitest.",
         "snooze_hour": "1 h pausieren",
         "snooze_morning": "Bis morgen früh",
     },

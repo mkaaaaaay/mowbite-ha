@@ -140,7 +140,7 @@ A mower that runs [MowBite OS](https://github.com/mkaaaaaay/mowbite-os), new in 
 | **Last obstacle** | New in 0.8.0, on mowers with an obstacle sensor: the photo of the obstacle seen last, with what it was and what the mower did. Off at first, it can show people in the garden. |
 | **Obstacle detection** | New in 0.7.1, on mowers with an obstacle sensor: a sensor says whether the detection sees, and why not (too dark, lens covered, no picture and more, from MowBite OS api 101 also no status while it doesn't run). An event tells when that changes, another one when mowing starts while it can't see, and one when it gets no status during a job and again once it does. The mower mows on then, the event is only a notice. |
 | **Theft alarm** | New in 0.8.7, from MowBite OS api 95: a binary sensor turns on when the mower is lifted, moved, or carried off from its dock, with why, since when, and how far. It is only monitored while in the dock, not while on the lawn. An event reports this, and another fires when it's cleared. It is cleared in the MowBite app. Its position stays in the app. Home Assistant asks for it each time the mower comes back, and keeps it on while the mower is gone (after a restart of Home Assistant it's unknown until the mower is back). |
-| **Emergency stop** | New in 0.8.12, where supported by MowBite OS: the "Stop (emergency stop)" button stops the mower and its blade like STOP on the mower. It also works when Home Assistant can't log in, for example until the new login is set up. The mower then stays stopped until the emergency stop is reset, either in the MowBite app or with the reset button in Home Assistant (disabled by default). A mower that is already idle isn't locked and can still start later on its schedule. If the mower doesn't confirm the stop within 8 seconds, Home Assistant shows an error, though the stop command may still reach it later. It needs a network connection and doesn't replace STOP on the mower. |
+| **Emergency stop** | New in 0.8.12, where supported by MowBite OS: the "Stop (emergency stop)" button stops the mower and its blade like STOP on the mower. It also works when Home Assistant can't log in, for example until the new login is set up. The mower then stays stopped until the emergency stop is reset, either in the MowBite app or with the reset button in Home Assistant (disabled by default). A mower that is already idle isn't locked and can still start later on its schedule. Home Assistant shows a notification in that case. If the mower doesn't confirm the stop within 8 seconds, Home Assistant shows an error, though the stop command may still reach it later. It needs a network connection and doesn't replace STOP on the mower. |
 | **Encrypted connection** | New in 0.8.13, where supported by MowBite OS: Home Assistant switches to the mower's encrypted connection (port 8443) by itself while the mower is idle. It then replaces its password at the mower with a new one, since the old one was sent unencrypted before. You don't have to enter anything. From then on it only logs in over the encrypted connection, and only to your mower. This covers control, status and cameras, but not the MowBite address set under Configure. The emergency stop button also works without encryption. Create a separate access in the app for each program: any other program using the same access is locked out by the new password, and so is a Home Assistant restored from an older backup. |
 | **Interface level** | If MowBite OS speaks another level of its interface than this integration, the mower is only paused or sent home from here until both fit. A repair says which one to update. |
 
@@ -162,8 +162,13 @@ off for the winter. None of them shows that your mower can't do.
   ready without a start are taken back, so the next start mows everything (a planner that tells its interface, 6
   or later; with an older one they end after 15 minutes). They and the
   emergency reset go out only with a state of the mower from the last 5 seconds, and on MowBite OS only once it told
-  the level of its interface since connecting.
-- **Pause and go home** always go out while connected, as what stops the mower in the state it's in. While it leaves
+  the level of its interface since connecting or starting. If starting the mower or resetting its
+  emergency stop isn't confirmed within 5 seconds, the action fails, and Home Assistant drops the connection to keep
+  the command from arriving much later. If this happens when mowing only the leftovers, starting again within
+  15 minutes may also mow only the leftovers.
+- **Pause and go home** always go out while connected, as what stops the mower in the state it's in. Without a
+  connection, Home Assistant tries to connect right away and sends them once it's connected. If that doesn't work
+  within about 12 seconds, the action fails. While it leaves
   the dock both stop it where it is, it doesn't drive back in by itself; so does a pause on its way home, and both
   while MowBite OS drives for something else (finding its heading, a calibration, a setup step). The action is done
   once the mower shows that it stopped or heads home, after 2 to 3 seconds. If it doesn't within 15 seconds, the action
@@ -270,7 +275,10 @@ While a mower with a camera mows (MowBite OS), the card shows a camera's live pi
 looking ahead first, then to the sides and the rear, and nothing of it otherwise or while the page is in the
 background. A tap opens the camera in Home Assistant. While the connection to Home Assistant is gone, after a restart
 for example, the card shows the last state as old and takes no taps, then subscribes anew. Paused, the pause button
-becomes "Continue", a tap in the 1.5 seconds after that change is left out, it was meant for the pause.
+becomes "Continue", a tap in the 1.5 seconds after that change is left out, it was meant for the pause. "Pause"
+works right after starting. "Pause" and "Go home" also work when Home Assistant hasn't heard from the mower. If
+stopping fails, the warning stays on the card until the mower has stopped. Only users who are allowed to control the
+mower in Home Assistant can use the buttons.
 
 New in 0.8.5: with several mowers, one card can show each of them. Under "Other mowers to switch to in the card" pick
 the others, the card then has a list at its top to switch, like the app's. Each browser keeps its own pick. The

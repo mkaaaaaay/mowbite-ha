@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import aiomqtt
 from homeassistant.components.lawn_mower import (
     LawnMowerActivity,
     LawnMowerEntity,
@@ -124,7 +123,5 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
                 await self.mower.async_stop(action_id)
             else:
                 await self.mower.async_action(action_id)
-        except (CannotConnect, aiomqtt.MqttError) as err:
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
-        except NotStopped as err:
+        except (CannotConnect, NotStopped) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key=err.key) from err

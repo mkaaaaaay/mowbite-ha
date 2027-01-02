@@ -569,7 +569,7 @@ async def test_a_pause_isnt_kept_for_long() -> None:
     """The connection doesn't come back: whoever paused hears it, nothing stops the mower much later."""
     mower = Mower("mower", 1883, USER, KEY, "", DOOR)
     mower.handle("robot_state/json", json.dumps({**ROBOT_STATE, "current_state": "MOWING"}).encode())
-    with patch.object(mower_module, "BACK_WITHIN", 0.05), patch.object(mower_module, "STOP_REPEAT", 0.02):
+    with patch.object(mower_module, "BACK_WITHIN", 0.05), patch.multiple(mower_module, STOP_REPEAT=0.02, STOP_REACH=0.05):
         mower._leaving = MagicMock()
         mower._leave()
         assert mower.available
@@ -580,7 +580,7 @@ async def test_a_pause_isnt_kept_for_long() -> None:
             await mower.async_stop(mower_module.ACTION_PAUSE)
         with pytest.raises(CannotConnect):
             await first
-        assert not mower.available and mower.refusal(mower_module.ACTION_PAUSE) == "not_connected"
+        assert not mower.available and not mower._reaching
         await _until(lambda: mower._stopping is None)
 
 
@@ -705,17 +705,18 @@ async def test_off_between_the_two_keys(quick: None) -> None:
     waits: list[float] = []
     sleep = asyncio.sleep
 
-    async def wait(delay: float) -> None:
+    async def wait(delay: float) -> bool:
         link.door_open = False
         waits.append(delay)
         await sleep(0)
+        return False
 
     with (
         patch.object(mower_module, "_client", link),
         patch.object(mower_module, "async_find_door", AsyncMock(side_effect=RuntimeError("broken"))),
         patch.object(mower_module, "RECONNECT_MIN", 5),
         patch.object(mower_module, "RECONNECT_SOON", 1),
-        patch.object(mower_module.asyncio, "sleep", wait),
+        patch.object(mower, "_nap", wait),
     ):
         task = asyncio.create_task(mower.run())
         async with asyncio.timeout(5):

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -18,6 +19,7 @@ from . import MowbiteConfigEntry
 from .app import AppRefused, AppStatus
 from .const import DOMAIN
 from .entity import MowbiteEntity, async_add_when_there
+from .events import Texts
 from .features import ACTION, APP, RPC, STOP
 from .mower import (
     ACTION_RESET_EMERGENCY,
@@ -185,7 +187,7 @@ class MowbiteButton(MowbiteEntity, ButtonEntity):
         try:
             await self.mower.async_action(self.entity_description.action_id)
         except CannotConnect as err:
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key=err.key) from err
 
 
 class MowbiteEmergencyStopButton(MowbiteEntity, ButtonEntity):
@@ -198,6 +200,7 @@ class MowbiteEmergencyStopButton(MowbiteEntity, ButtonEntity):
     def __init__(self, entry: MowbiteConfigEntry) -> None:
         super().__init__(entry, "emergency_stop")
         self._features = entry.runtime_data.features
+        self._entry = entry
 
     @property
     def available(self) -> bool:
@@ -206,9 +209,18 @@ class MowbiteEmergencyStopButton(MowbiteEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         try:
-            await self.mower.async_emergency_stop()
+            held = await self.mower.async_emergency_stop()
         except NotConfirmed as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="stop_not_confirmed") from err
+        notification_id = f"{DOMAIN}_stop_at_rest_{self.unique_id}"
+        if held:
+            persistent_notification.async_dismiss(self.hass, notification_id)
+            return
+        # no error, an automation goes on. but whoever wants to work at the mower has to know
+        texts = Texts(self.hass.config.language)
+        persistent_notification.async_create(
+            self.hass, texts("stop_at_rest"), title=self._entry.title, notification_id=notification_id
+        )
 
 
 class MowbiteSnoozeButton(MowbiteEntity, ButtonEntity):
@@ -255,7 +267,7 @@ class MowbiteLeftoversButton(MowbiteEntity, ButtonEntity):
         try:
             refused = await self._planning.async_mow_leftovers()
         except CannotConnect as err:
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key=err.key) from err
         except (RpcError, TimeoutError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="planner_failed") from err
         if refused:
@@ -279,7 +291,7 @@ class MowbiteAngleResetButton(MowbiteEntity, ButtonEntity):
         try:
             await self._planning.async_reset_angle()
         except CannotConnect as err:
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key=err.key) from err
         except (RpcError, TimeoutError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="planner_failed") from err
 
