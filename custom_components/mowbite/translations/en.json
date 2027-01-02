@@ -627,7 +627,7 @@
     },
     "door_shut": {
       "title": "{name} can't be reached over the encrypted connection",
-      "description": "{name} is there, but its encrypted connection (port 8443) doesn't answer. Home Assistant doesn't go back to an unencrypted one by itself, so {name} stays unavailable. The emergency stop button still works.\n\nRestart the mower. If that doesn't help, check whether a firewall blocks port 8443 on the mower."
+      "description": "{name} is there, but its encrypted connection (port 8443) doesn't answer. Home Assistant doesn't go back to an unencrypted one by itself, so it gets nothing from {name}. The emergency stop button still works.\n\nRestart the mower. If that doesn't help, check whether a firewall blocks port 8443 on the mower."
     }
   }
 }

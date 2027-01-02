@@ -627,7 +627,7 @@
     },
     "door_shut": {
       "title": "{name} ist verschlüsselt nicht erreichbar",
-      "description": "{name} ist da, aber seine verschlüsselte Verbindung (Port 8443) antwortet nicht. Home Assistant geht nicht von selbst zu einer unverschlüsselten zurück, deshalb bleibt {name} nicht verfügbar. Der Notaus-Knopf geht weiter.\n\nStarte den Mäher neu. Hilft das nicht, prüfe, ob eine Firewall Port 8443 am Mäher sperrt."
+      "description": "{name} ist da, aber seine verschlüsselte Verbindung (Port 8443) antwortet nicht. Home Assistant geht nicht von selbst zu einer unverschlüsselten zurück, deshalb erfährt es nichts von {name}. Der Notaus-Knopf geht weiter.\n\nStarte den Mäher neu. Hilft das nicht, prüfe, ob eine Firewall Port 8443 am Mäher sperrt."
     }
   }
 }

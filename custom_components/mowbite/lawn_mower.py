@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import aiomqtt
 from homeassistant.components.lawn_mower import (
     LawnMowerActivity,
     LawnMowerEntity,
@@ -66,9 +67,15 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
         super().__init__(entry, "mower")
 
     @property
+    def available(self) -> bool:
+        # Home Assistant drops what goes to an unavailable entity without a word: a pause has to go out or fail for
+        # all to see. A mower that's gone is unknown instead
+        return True
+
+    @property
     def activity(self) -> LawnMowerActivity | None:
         state = self.mower.state
-        if state is None:
+        if state is None or not self.mower.available:
             return None
         if state.get("emergency"):
             return LawnMowerActivity.ERROR
@@ -86,7 +93,7 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, str] | None:
-        doing = self.mower.idle_drive
+        doing = self.mower.idle_drive if self.mower.available else None
         return {"driving_for": doing} if doing is not None else None
 
     def _in_dock(self, state: dict) -> bool:
@@ -117,7 +124,7 @@ class MowbiteLawnMower(MowbiteEntity, LawnMowerEntity):
                 await self.mower.async_stop(action_id)
             else:
                 await self.mower.async_action(action_id)
-        except CannotConnect as err:
+        except (CannotConnect, aiomqtt.MqttError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected") from err
         except NotStopped as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key=err.key) from err

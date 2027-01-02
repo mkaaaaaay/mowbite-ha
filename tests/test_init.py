@@ -7,11 +7,12 @@ from collections.abc import Callable
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
+import aiomqtt
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.lawn_mower import LawnMowerActivity
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
+from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -32,14 +33,14 @@ from .conftest import ACTIONS, ROBOT_STATE, send
 MOWER = "lawn_mower.openmower"
 
 
-async def test_unavailable_until_the_mower_speaks(
+async def test_unknown_until_the_mower_speaks(
     hass: HomeAssistant, entry: MockConfigEntry, no_connection: None
 ) -> None:
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
-    assert hass.states.get(MOWER).state == STATE_UNAVAILABLE
+    assert hass.states.get(MOWER).state == STATE_UNKNOWN
 
     mower: Mower = entry.runtime_data.mower
     mower._connected = True
@@ -248,7 +249,7 @@ async def test_emergency_stop_button(hass: HomeAssistant, mower: Mower) -> None:
     mower._state_at = 0.0
     mower.check()
     await hass.async_block_till_done()
-    assert hass.states.get("lawn_mower.openmower").state == STATE_UNAVAILABLE
+    assert hass.states.get("lawn_mower.openmower").state == STATE_UNKNOWN
     assert hass.states.get(stop).state != STATE_UNAVAILABLE
     with patch.object(mower, "async_emergency_stop", AsyncMock()) as sent:
         await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: stop}, blocking=True)
@@ -553,7 +554,7 @@ async def test_event_before_the_first_robot_state(
     mower._connected = True
     send(mower, "events/json", {"id": "1", "type": "BOOTED"})
     await hass.async_block_till_done()
-    assert hass.states.get(MOWER).state == STATE_UNAVAILABLE
+    assert hass.states.get(MOWER).state == STATE_UNKNOWN
     assert hass.states.get("event.openmower_events").attributes["event_type"] == "booted"
 
 
@@ -610,5 +611,67 @@ async def test_lost_connection(hass: HomeAssistant, mower: Mower) -> None:
     mower._connected = False
     mower.check()
     await hass.async_block_till_done()
-    assert hass.states.get(MOWER).state == STATE_UNAVAILABLE
+    assert hass.states.get(MOWER).state == STATE_UNKNOWN
     assert hass.states.get("sensor.openmower_battery").state == STATE_UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    ("service", "action"), [("pause", mower_module.ACTION_PAUSE), ("dock", mower_module.ACTION_HOME)]
+)
+async def test_a_stop_reaches_a_quiet_mower(hass: HomeAssistant, mower: Mower, service: str, action: str) -> None:
+    """Connected, but robot_state stopped coming: the stop goes out, and whoever asked hears that nothing shows it."""
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_state": "MOWING"})
+    mower._state_at -= STALE_AFTER + 1
+    mower.check()
+    await hass.async_block_till_done()
+    assert hass.states.get(MOWER).state == STATE_UNKNOWN
+    sent = AsyncMock()
+    with (
+        patch.object(mower, "async_action", sent),
+        patch.object(mower_module, "STOP_ANSWER", 0.05),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await hass.services.async_call("lawn_mower", service, {ATTR_ENTITY_ID: MOWER}, blocking=True)
+    assert err.value.translation_key == mower_module.NotStopped.key
+    assert action in [call.args[0] for call in sent.await_args_list]
+    mower._stopping.cancel()
+
+
+@pytest.mark.parametrize("service", ["pause", "dock", "start_mowing"])
+async def test_without_a_connection_nothing_fails_silently(hass: HomeAssistant, mower: Mower, service: str) -> None:
+    mower._connected = False
+    mower.check()
+    await hass.async_block_till_done()
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call("lawn_mower", service, {ATTR_ENTITY_ID: MOWER}, blocking=True)
+    assert err.value.translation_key == "not_connected"
+
+
+async def test_a_quiet_mower_isnt_started(hass: HomeAssistant, mower: Mower) -> None:
+    send(mower, "actions/json", ACTIONS)
+    mower._state_at -= STALE_AFTER + 1
+    sent = AsyncMock()
+    with patch.object(mower, "async_action", sent), pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call("lawn_mower", "start_mowing", {ATTR_ENTITY_ID: MOWER}, blocking=True)
+    assert err.value.translation_key == "action_unavailable"
+    sent.assert_not_awaited()
+
+
+async def test_a_start_the_connection_drops_is_told(hass: HomeAssistant, mower: Mower) -> None:
+    with (
+        patch.object(mower, "refusal", return_value=None),
+        patch.object(mower, "async_action", AsyncMock(side_effect=aiomqtt.MqttError("gone"))),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await hass.services.async_call("lawn_mower", "start_mowing", {ATTR_ENTITY_ID: MOWER}, blocking=True)
+    assert err.value.translation_key == "not_connected"
+
+
+async def test_a_quiet_mower_shows_no_old_drive(hass: HomeAssistant, mower: Mower) -> None:
+    send(mower, "robot_state/json", {**ROBOT_STATE, "current_sub_state": "CALIBRATING"})
+    await hass.async_block_till_done()
+    assert hass.states.get(MOWER).attributes["driving_for"] == "calibrating"
+    mower._state_at -= STALE_AFTER + 1
+    mower.check()
+    await hass.async_block_till_done()
+    assert "driving_for" not in hass.states.get(MOWER).attributes

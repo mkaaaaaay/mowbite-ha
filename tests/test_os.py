@@ -993,7 +993,7 @@ async def test_theft_alarm(hass: HomeAssistant, entry: MockConfigEntry, no_conne
     mower._connected = False
     mower.check()
     await hass.async_block_till_done()
-    assert hass.states.get(MOWER).state == "unavailable"
+    assert hass.states.get(MOWER).state == "unknown"
     assert hass.states.get(THEFT).state == "on"
 
     # cleared in the app while Home Assistant wasn't connected: asked again when the mower comes back

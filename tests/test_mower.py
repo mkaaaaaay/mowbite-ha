@@ -270,11 +270,12 @@ async def test_going_quiet_reaches_the_entities(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, mower: Mower
 ) -> None:
     # the 10 s check runs in the event loop, an entity writing its state from a worker thread would raise here
-    assert hass.states.get("lawn_mower.openmower").state != "unavailable"
+    assert hass.states.get("lawn_mower.openmower").state != "unknown"
     freezer.tick(mower_module.STALE_AFTER + 11)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get("lawn_mower.openmower").state == "unavailable"
+    assert hass.states.get("lawn_mower.openmower").state == "unknown"
+    assert hass.states.get("sensor.openmower_battery").state == "unavailable"
 
 
 def test_map_keeps_only_numbers_to_draw() -> None:
